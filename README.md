@@ -38,6 +38,26 @@ From the market analysis (`docs/competitive-positioning.md` compares VoltFleet w
 - **Low-data mode** (Settings → Appearance, or automatic when the phone's data saver is on): no photos, map tiles or animations. The app keeps working offline.
 - **Job import:** paste a CSV from a TMS, WMS or ERP into the Route Optimizer.
 
+## VoltFleet assistant (AI)
+
+Every role's app has an **Ask** button that opens a chat with the VoltFleet assistant: fleet managers, drivers, charge point
+operators, developers and admins each get answers for their own job, with links that open the right page. It answers from
+Claude (Anthropic) through the Edge Function `supabase/functions/assistant`; the browser never holds the API key.
+
+- **Switch it on:** add `ANTHROPIC_API_KEY` in Supabase → Edge Functions → Secrets (a key from console.anthropic.com).
+  Optional: `ASSISTANT_MODEL` (default `claude-opus-5-5`) and `ASSISTANT_EFFORT` (default `low`, which suits short chat
+  answers). Until the key is set, the chat answers from built-in help that points to the right page.
+- **What is sent:** the question, the conversation so far (up to 12 messages), the current page, the role's page list and a
+  short summary of what that person can already see (for example battery levels, connector counts or app counts). The
+  summary is built in `js/assistant.js` and leaves out names, phone numbers, plates, VINs, locations, destinations, keys and
+  secrets; a test checks every role against those values.
+- **What is kept:** nothing about the conversation. The server keeps a one-way hash of who asked and when, only to enforce
+  rate limits (60 questions an hour per signed-in person, 300 an hour for the whole demo, 2,000 overall), deleted after 2
+  days. The chat lives only in the browser tab and is cleared at sign-out.
+- **Who is who:** signed-in users get the role in their profile on the server, whatever the browser claims.
+- **Safety:** answers are shown as text (no HTML), links work only to the app's own pages, and drivers are told to stop safely
+  before reading or typing.
+
 ## Privacy by design
 
 - **Role-based access.** Each role reaches only its own app. Opening another role's page is refused and logged.
@@ -46,6 +66,7 @@ From the market analysis (`docs/competitive-positioning.md` compares VoltFleet w
 - **Scoped API access.** Apps only get the permissions the driver approved. Location is always optional, and webhook payloads include a station only when location was granted. Revoking access cuts the app off at once and tells it to delete the data within 30 days.
 - **Masked by default.** Admins see masked names, phones and plates. Revealing them needs a stated reason and is written to the audit log.
 - **Location stays on the phone.** No GPS traces are stored. The admin map shows only zone counts of k ≥ 3 drivers.
+- **AI assistant.** Questions go to Anthropic's API with only a non-identifying summary of the page; conversations are not stored (see above).
 - **Driver rights.** Drivers can change each consent in the app, download a copy of their data, and delete their account. Deletion erases personal data and keeps only pseudonymous billing records for the retention period.
 - **Before launch**, map the platform to: Ghana Data Protection Act 2012 (Act 843) and Data Protection Commission registration, plus GDPR, Kenya DPA 2019 and Nigeria NDPA 2023 for expansion. Have a lawyer review the consent texts and retention periods.
 

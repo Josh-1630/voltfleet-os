@@ -34,10 +34,10 @@ const TESTS = {
   'a11y': { ...e2e('a11y'), empty: true },
   'a11y-r3': { ...e2e('a11y-r3'), ...has(/no violations on the round-3 screens/), mustNot: [/unexpected screen/] },
   // round 3-4
-  'robust': e2e('robust'), 'ocpp-recover': e2e('ocpp-recover'), 'map-privacy': e2e('map-privacy'), 'dashboard-links': e2e('dashboard-links'), 'slow-load': e2e('slow-load'),
+  'robust': e2e('robust'), 'ocpp-recover': e2e('ocpp-recover'), 'map-privacy': e2e('map-privacy'), 'dashboard-links': e2e('dashboard-links'), 'slow-load': e2e('slow-load'), 'assistant': e2e('assistant'),
   'heads': e2e('heads'), 'r3-app': e2e('r3-app'), 'r4-app': e2e('r4-app'), 'signout': e2e('signout'),
   'patch': { cmd: 'node', args: [path.join(T, 'unit', 'patch.js')] },
-  'fn-smartcar-r2': mts('smartcar-r2'), 'fn-smartcar-r3': mts('smartcar-r3'), 'fn-ocpp': mts('ocpp'),
+  'fn-smartcar-r2': mts('smartcar-r2'), 'fn-smartcar-r3': mts('smartcar-r3'), 'fn-ocpp': mts('ocpp'), 'fn-assistant': mts('assistant'),
 };
 const argv = process.argv.slice(2); const wantSql = argv.includes('--sql'); const names = argv.filter((a) => !a.startsWith('--'));
 for (const n of names) if (!TESTS[n] && n !== 'sql') { console.error('unknown test: ' + n + '\nknown: ' + Object.keys(TESTS).join(' ')); process.exit(2); }
