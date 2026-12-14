@@ -2,7 +2,8 @@
 // signed-in users are checked below with Supabase Auth).
 // Secret (Supabase -> Edge Functions -> Secrets): ANTHROPIC_API_KEY. Without it the function answers 503 and the app
 // falls back to its built-in offline help.
-// Optional settings: ASSISTANT_MODEL (default claude-opus-5-5), ASSISTANT_EFFORT (default low: short chat answers),
+// Optional settings: ASSISTANT_MODEL (default claude-haiku-5-5: fast and low-cost for short chat answers; e.g.
+// claude-sonnet-5-5 or claude-opus-5-5 for harder questions), ASSISTANT_EFFORT (default low),
 // ALLOWED_ORIGINS.
 import postgres from 'npm:postgres@3.4.5';
 import Anthropic from 'npm:@anthropic-ai/sdk@1.15.0';
@@ -48,23 +49,26 @@ function getClient(): Anthropic | null {
   if (!client || apiKey !== clientKey) { client = new Anthropic({ apiKey, timeout: 60_000, maxRetries: 1 }); clientKey = apiKey; }
   return client;
 }
-const MODEL = Deno.env.get('ASSISTANT_MODEL') || 'claude-opus-5-5';
+const MODEL = Deno.env.get('ASSISTANT_MODEL') || 'claude-haiku-5-5';
+// Server-side refusal fallback exists for Opus, Sonnet 5.5 and Fable models, not for Haiku.
+const FALLBACK = !/haiku/i.test(MODEL);
 const EFFORT = (Deno.env.get('ASSISTANT_EFFORT') || 'low') as 'low' | 'medium' | 'high';
 
 async function callModel(call: ModelCall): Promise<ModelResult> {
-  // Server-side fallback: if the model declines on a safety classifier, the API re-runs the request on a suitable
-  // fallback model inside the same call (fallbacks: 'default').
-  let res: any;
-  try {
-    res = await getClient()!.beta.messages.create({
+  const params: any = {
     model: MODEL,
     max_tokens: 8000,
     output_config: { effort: EFFORT },
-    betas: ['server-side-fallback-2026-07-01'],
-    fallbacks: 'default',
     system: call.system,
     messages: call.messages.map((m) => ({ role: m.role, content: m.text })),
-  } as any);
+  };
+  let res: any;
+  try {
+    // On models that support it, a server-side fallback re-runs a request declined by a safety classifier on a suitable
+    // fallback model inside the same call. Haiku has none: a refusal comes back as stop_reason "refusal" (handled).
+    res = FALLBACK
+      ? await getClient()!.beta.messages.create({ ...params, betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' })
+      : await getClient()!.messages.create(params);
   } catch (e) {
     // Account-level problems (no credit, bad or revoked key, permission) and provider outages: switch the app to its
     // built-in answers. Other errors (bad request from us, rate limit) stay ordinary errors.

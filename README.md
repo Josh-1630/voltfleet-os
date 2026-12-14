@@ -45,8 +45,9 @@ operators, developers and admins each get answers for their own job, with links 
 Claude (Anthropic) through the Edge Function `supabase/functions/assistant`; the browser never holds the API key.
 
 - **Switch it on:** add `ANTHROPIC_API_KEY` in Supabase → Edge Functions → Secrets (a key from console.anthropic.com).
-  Optional: `ASSISTANT_MODEL` (default `claude-opus-5-5`) and `ASSISTANT_EFFORT` (default `low`, which suits short chat
-  answers). Until the key is set (or when the server can't be reached), the chat still answers the common questions
+  Optional: `ASSISTANT_MODEL` (default `claude-haiku-5-5`, fast and low-cost; set `claude-sonnet-5-5` or
+  `claude-opus-5-5` for harder questions) and `ASSISTANT_EFFORT` (default `low`, which suits short chat answers).
+  The API is billed per use, separately from any Claude subscription, so the Anthropic account needs prepaid credit. Until the key is set (or when the server can't be reached), the chat still answers the common questions
   directly from the app's own data (for example which vehicles need attention, whether a driver will reach their destination,
   which connectors are faulted), and points to the right page for anything else.
 - **What is sent:** the question, the conversation so far (up to 12 messages), the current page, the role's page list and a
