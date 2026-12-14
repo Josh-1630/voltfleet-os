@@ -90,8 +90,11 @@ async function serverState(p) {
   // 4. B leaves; A alone keeps the world moving (no freeze) (>= 4 in 20 s: a frozen world saves 0-1; CI machines are slow)
   await B.close(); pages.splice(pages.indexOf(B), 1);
   const w0 = W.writes, s0 = W.stale; await A.waitForTimeout(20000);
-  const aRev = await A.evaluate(() => VF.state.rev);
-  ok(W.writes - w0 >= 4 && aRev === W.rev, 'A alone: ' + (W.writes - w0) + ' simulation ticks saved in 20 s, ' + (W.stale - s0) + ' stale; A rev ' + aRev + ' = server ' + W.rev);
+  const ticks = W.writes - w0;
+  // A keeps writing, so a single read can land between a save and A adopting it: wait up to 3 s for them to agree.
+  let aRev = await A.evaluate(() => VF.state.rev);
+  for (let i = 0; i < 15 && aRev !== W.rev; i++) { await A.waitForTimeout(200); aRev = await A.evaluate(() => VF.state.rev); }
+  ok(ticks >= 4 && aRev === W.rev, 'A alone: ' + ticks + ' simulation ticks saved in 20 s, ' + (W.stale - s0) + ' stale; A rev ' + aRev + ' = server ' + W.rev);
 
   // 5. A stuck old client (revision far ahead) keeps ticking. With the new rules it can't hold the lease.
   if (MODE === 'cas') {
