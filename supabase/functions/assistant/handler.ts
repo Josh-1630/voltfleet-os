@@ -19,6 +19,9 @@ export const MAX = { question: 1000, turnText: 4000, turns: 12, context: 8000, p
 export interface Turn { role: 'user' | 'assistant'; text: string }
 export interface ModelCall { system: string; messages: Turn[] }
 export interface ModelResult { text: string; stop: string; refusal?: boolean }
+// Thrown by the model call when Claude can't be used at all (no credit, invalid key, account limits, provider outage):
+// the app then answers from its built-in help instead of showing an error.
+export class ModelUnavailable extends Error { constructor(reason: string) { super(reason); this.name = 'ModelUnavailable'; } }
 export interface Store {
   // Count requests since a time; `who` is a hash of the user, 'anon' for the demo, or undefined for everyone.
   count(sinceMs: number, who?: string): Promise<number>;
@@ -153,6 +156,7 @@ export async function handle(req: Request, d: Deps): Promise<Response> {
     const text = out.text.trim() || 'Sorry, I didn’t get an answer. Please try again.';
     return reply(200, { reply: out.stop === 'max_tokens' ? text + '\n\n(Answer cut short. Ask me to continue.)' : text, role });
   } catch (e) {
+    if (e instanceof ModelUnavailable) { console.error('assistant unavailable:', e.message); return reply(503, { error: 'The AI assistant isn’t available right now.', unavailable: true }); }
     const status = e instanceof HttpError ? e.status : 502;
     if (!(e instanceof HttpError)) console.error('assistant', e instanceof Error ? e.message : e);
     return reply(status, { error: e instanceof HttpError ? e.message : 'The assistant couldn’t answer just now. Please try again.' });

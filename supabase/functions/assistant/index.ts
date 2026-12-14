@@ -6,7 +6,7 @@
 // ALLOWED_ORIGINS.
 import postgres from 'npm:postgres@3.4.5';
 import Anthropic from 'npm:@anthropic-ai/sdk@1.15.0';
-import { handle, type ModelCall, type ModelResult, type Store } from './handler.ts';
+import { handle, ModelUnavailable, type ModelCall, type ModelResult, type Store } from './handler.ts';
 
 const sql = postgres(Deno.env.get('SUPABASE_DB_URL')!, { prepare: false, max: 3, idle_timeout: 20 });
 let tidyAt = 0;
@@ -54,7 +54,9 @@ const EFFORT = (Deno.env.get('ASSISTANT_EFFORT') || 'low') as 'low' | 'medium' |
 async function callModel(call: ModelCall): Promise<ModelResult> {
   // Server-side fallback: if the model declines on a safety classifier, the API re-runs the request on a suitable
   // fallback model inside the same call (fallbacks: 'default').
-  const res = await getClient()!.beta.messages.create({
+  let res: any;
+  try {
+    res = await getClient()!.beta.messages.create({
     model: MODEL,
     max_tokens: 8000,
     output_config: { effort: EFFORT },
@@ -63,6 +65,14 @@ async function callModel(call: ModelCall): Promise<ModelResult> {
     system: call.system,
     messages: call.messages.map((m) => ({ role: m.role, content: m.text })),
   } as any);
+  } catch (e) {
+    // Account-level problems (no credit, bad or revoked key, permission) and provider outages: switch the app to its
+    // built-in answers. Other errors (bad request from us, rate limit) stay ordinary errors.
+    if (e instanceof Anthropic.AuthenticationError || e instanceof Anthropic.PermissionDeniedError) throw new ModelUnavailable(`${e.status} ${e.message}`);
+    if (e instanceof Anthropic.BadRequestError && /credit balance|billing|plans & billing/i.test(e.message)) throw new ModelUnavailable('no API credit');
+    if (e instanceof Anthropic.InternalServerError || e instanceof Anthropic.APIConnectionError) throw new ModelUnavailable(e instanceof Anthropic.APIError ? `${e.status} ${e.message}` : 'connection');
+    throw e;
+  }
   const text = res.content.filter((b: any) => b.type === 'text').map((b: any) => b.text).join('\n');
   return { text, stop: String(res.stop_reason), refusal: res.stop_reason === 'refusal' };
 }

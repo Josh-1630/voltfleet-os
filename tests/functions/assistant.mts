@@ -1,5 +1,5 @@
 // VoltFleet assistant Edge Function (supabase/functions/assistant) against an in-memory store and a fake model.
-import { handle, LIMITS, MAX, systemPrompt, type ModelCall } from '../../supabase/functions/assistant/handler.ts';
+import { handle, LIMITS, MAX, ModelUnavailable, systemPrompt, type ModelCall } from '../../supabase/functions/assistant/handler.ts';
 const ok = (c: any, m: string) => console.log((c ? 'PASS ' : 'FAIL ') + m);
 let now = Date.parse('2026-12-14T12:00:00Z');
 const rows: { who: string; at: number }[] = [];
@@ -61,6 +61,9 @@ next = { text: 'Half an answer', stop: 'max_tokens' }; r = await call(q('long'))
 next = { text: 'ok', stop: 'end_turn' };
 r = await call(q('boom'), { deps: deps({ model: async () => { throw new Error('upstream 529 with secret details'); } }) });
 ok(r.status === 502 && !/secret details/.test(r.json.error), 'model errors: generic message, no internals leaked');
+
+r = await call(q('no credit'), { deps: deps({ model: async () => { throw new ModelUnavailable('no API credit'); } }) });
+ok(r.status === 503 && r.json.unavailable === true && !/credit/i.test(r.json.error), 'Claude unusable (no credit, bad key, outage): 503 so the app switches to built-in answers, without account details');
 
 // rate limits (nothing about the conversation is stored)
 rows.length = 0; now += 7200_000;
