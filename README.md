@@ -46,7 +46,9 @@ Claude (Anthropic) through the Edge Function `supabase/functions/assistant`; the
 
 - **Switch it on:** add `ANTHROPIC_API_KEY` in Supabase → Edge Functions → Secrets (a key from console.anthropic.com).
   Optional: `ASSISTANT_MODEL` (default `claude-opus-5-5`) and `ASSISTANT_EFFORT` (default `low`, which suits short chat
-  answers). Until the key is set, the chat answers from built-in help that points to the right page.
+  answers). Until the key is set (or when the server can't be reached), the chat still answers the common questions
+  directly from the app's own data (for example which vehicles need attention, whether a driver will reach their destination,
+  which connectors are faulted), and points to the right page for anything else.
 - **What is sent:** the question, the conversation so far (up to 12 messages), the current page, the role's page list and a
   short summary of what that person can already see (for example battery levels, connector counts or app counts). The
   summary is built in `js/assistant.js` and leaves out names, phone numbers, plates, VINs, locations, destinations, keys and

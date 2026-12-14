@@ -60,8 +60,21 @@ const ok = (c, m) => console.log((c ? 'PASS ' : 'FAIL ') + m);
   // Built-in help when the server is off
   mode = 'off'; await p.evaluate(() => { VF.assistant.mode = null; }); await p.fill('#ai-q', 'How can I make charging cheaper?'); await p.keyboard.press('Enter'); await p.waitForTimeout(700);
   const off = await p.$eval('#ai-body', (x) => ({ text: x.textContent, links: [...x.querySelectorAll('a')].map((a) => a.getAttribute('href')) }));
-  ok(/Offline help/.test(off.text) && off.links.includes('#m-smart'), 'server off: built-in help points to the right page (' + off.links.join(' ') + ')');
-  ok(await p.evaluate(() => /offline help/.test(document.querySelector('.ai-head p').textContent)), 'the header says it is offline help');
+  ok(/Built-in answer/.test(off.text) && /kWh/.test(off.text) && /\d/.test(off.text) && off.links.includes('#m-smart'), 'server off: a real answer with the fleet’s own figures, and a link (' + off.links.join(' ') + ')');
+  ok(await p.evaluate(() => /built-in answers/.test(document.querySelector('.ai-head p').textContent)), 'the header says these are built-in answers');
+  // Every role's suggested questions get a direct answer (not just a page pointer) when the AI is off
+  const expect = { manager: [/vehicle/i, /ready|vehicles are/i], driver: [/km|battery/i, /Book now|slot/i, /Top up/], operator: [/connector|No faults/i, /charging/i, /Add a charger/], developer: [/\/v1\/vehicles\/\{id\}\/battery/, /charge\.started/, /revoke/], admin: [/stations are online/, /Reveal/, /audit log/] };
+  for (const [role, pats] of Object.entries(expect)) {
+    await as(role); await p.evaluate(() => { VF.assistant.mode = 'local'; VF.assistant.localAt = Date.now(); });
+    await p.click('#ai-fab'); await p.waitForTimeout(200);
+    const qs = await p.$$eval('.ai-suggest .chip', (xs) => xs.map((x) => x.dataset.q));
+    const answers = [];
+    for (const q of qs) { await p.evaluate((q) => VF.assistant.ask(q), q); await p.waitForTimeout(250); answers.push(await p.evaluate(() => VF.assistant.turns.at(-1).text)); }
+    const generic = answers.filter((a) => /only answer common questions/.test(a));
+    const missing = pats.filter((re, i) => !answers.some((a) => re.test(a)));
+    ok(generic.length === 0 && missing.length === 0, `${role}: built-in answers for all ${qs.length} suggested questions` + (generic.length || missing.length ? ' — ' + answers.map((a) => a.slice(0, 60)).join(' | ') : ''));
+    await p.keyboard.press('Escape');
+  }
   // Accessibility of the open panel with a conversation, in both themes (axe-core)
   const { AXE } = require('../lib.cjs');
   if (AXE) {

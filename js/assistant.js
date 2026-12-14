@@ -93,12 +93,84 @@
     'ad-privacy': 'privacy compliance audit retention consent requests', 'ad-system': 'system clock demo reset settings', 'ad-connect': 'developer platform connect',
   };
   const words = (s) => String(s).toLowerCase().normalize('NFKD').replace(/[^a-z0-9 ]+/g, ' ').split(/\s+/).filter((w) => w.length > 2);
+  // Direct answers to the common questions, computed on this device from the same data the pages show, so the chat
+  // still gives a real answer when the AI is off or offline. Returns null when the question isn't one of these.
+  const has = (q, ...ws) => ws.some((w) => q.includes(w));
+  const km = (n) => Math.round(n) + ' km';
+  const DIRECT = {
+    manager(q) {
+      const f = VF.state.fleet; if (!f) return null; const vs = f.vehicles;
+      if (has(q, 'attention', 'problem', 'issue', 'low batter', 'urgent', 'wrong')) {
+        const items = vs.filter((v) => v.soc < 20 || ['maintenance', 'offline'].includes(v.status)).sort((a, b) => a.soc - b.soc);
+        if (!items.length) return 'Nothing needs attention right now: every vehicle is above 20% and none is offline or in maintenance. [My Vehicles](#m-vehicles)';
+        return `**${items.length} vehicle${items.length > 1 ? 's need' : ' needs'} attention:**\n${items.slice(0, 8).map((v) => `- **${v.name}** (${v.model}): ${v.status === 'maintenance' ? 'in maintenance' : v.status === 'offline' ? 'offline' : pct(v.soc) + ' battery, ' + String(v.status).replace('_', ' ')}`).join('\n')}\nSend low vehicles to charge from [My Vehicles](#m-vehicles), or see the live picture in the [Control Tower](#m-tower).`;
+      }
+      if (has(q, 'cost', 'cheap', 'save', 'saving', 'spend', 'money', 'bill')) {
+        const m = VF.fleetMetrics(30); let plan = null; try { plan = VF.intel.plan(); } catch (e) { plan = null; }
+        return `In the last 30 days the fleet used **${Math.round(m.kwh).toLocaleString()} kWh** and charging cost **${VF.fmt.money(m.cost, 0)}** (${VF.fmt.money(m.cost / Math.max(1, m.kwh))} per kWh).`
+          + (plan && plan.savings > 0 ? `\nSmart charging tonight would cut depot charging cost by about **${Math.round(plan.savingsPct)}%** (${VF.fmt.money(plan.savings, 0)}) by moving energy to cheaper hours. Turn it on in [Smart Charging](#m-smart).` : '\nMoving charging to off-peak hours is the biggest saving: see [Smart Charging](#m-smart).')
+          + '\nCosts by day and tariff band are in [Energy Analytics](#m-energy).';
+      }
+      if (has(q, 'ready', 'tomorrow', 'morning', 'shift')) {
+        let plan = null; try { plan = VF.intel.plan(); } catch (e) { plan = null; }
+        const full = vs.filter((v) => v.soc >= 80).length; const charging = vs.filter((v) => v.status === 'charging' || v.status === 'waiting').length;
+        return `${full} of ${vs.length} vehicles are at 80% or more now, and ${charging} are charging.` + (plan ? `\nWith the smart charging plan, **${plan.ready} of ${plan.total}** depot vehicles will be charged enough for their first job (${plan.proof} would still be ready if the grid fails).` : '') + '\nCheck the plan in [Smart Charging](#m-smart).';
+      }
+      return null;
+    },
+    driver(q) {
+      const u = user(); const d = u && VF.driver(u.driverId); const v = d && VF.driverVehicle(d.id); if (!v) return null;
+      const range = VF.rangeKm(v); const trip = v.trip && !v.trip.done ? v.trip : null;
+      if (has(q, 'make it', 'reach', 'enough', 'battery', 'range', 'arrive', 'how far')) {
+        if (!trip) return `Your battery is at **${pct(v.soc)}**: about **${km(range)}** of range. You’re not on a trip now. Choose a destination on [Home](#driver-home) to check it.`;
+        const left = Math.max(0, trip.totalKm - trip.doneKm); const spare = range - left;
+        if (spare >= 15) return `**Yes.** You have about ${km(range)} of range and ${km(left)} to go, so you’ll arrive with about ${km(spare)} to spare.`;
+        if (spare >= 0) return `**Only just.** You have about ${km(range)} of range for ${km(left)} to go. Charge on the way to be safe: [Charge](#driver-charge).`;
+        return `**No.** You have about ${km(range)} of range but ${km(left)} to go. Book a charger on your route now: [Charge](#driver-charge).` + (v.soc < 10 ? ' If you’re stuck, use roadside rescue on [Home](#driver-home).' : '');
+      }
+      if (has(q, 'book', 'charger', 'charge', 'plug', 'station')) {
+        const b = VF.activeBooking(d.id);
+        if (b) return `You already have a charging slot at **${VF.fmtTime(b.start)}** (code ${b.code}). Details are in [Bookings](#driver-bookings).`;
+        return 'Open [Charge](#driver-charge) and tap **Book now** (“Book the best charger on my route”). It checks every charger that fits your car along the route and holds a slot for when you arrive, so you don’t queue.';
+      }
+      if (has(q, 'top up', 'topup', 'momo', 'mobile money', 'wallet', 'pay', 'balance')) return 'Open [Wallet](#driver-wallet) and tap **Top up**. Choose the amount and confirm on your phone with MTN MoMo, Telecel Cash or AT Money. Bookings and charging are then paid from the wallet, and receipts appear under Activity.';
+      return null;
+    },
+    operator(q) {
+      const u = user(); const sts = VF.state.stations.filter((s) => s.operatorId === (u && u.operatorId)); if (!sts.length) return null;
+      if (has(q, 'fault', 'broken', 'error', 'problem', 'down')) {
+        const bad = []; for (const s of sts) for (const c of s.connectors) if (c.status === 'Faulted' || c.status === 'Unavailable') bad.push(`- **${s.name}**: ${c.label || c.id} (${c.type}) is ${c.status.toLowerCase()}`);
+        return bad.length ? `**${bad.length} connector${bad.length > 1 ? 's have' : ' has'} a problem:**\n${bad.slice(0, 10).join('\n')}\nReset or re-enable them remotely in [Stations](#op-stations); the message history is in [Alerts & OCPP](#op-alerts).` : 'No faults right now: every connector is working. Live status is on [Live](#op-live).';
+      }
+      if (has(q, 'busy', 'utilis', 'utiliz', 'how many', 'load', 'usage')) {
+        return `**Right now:**\n${sts.map((s) => { const ch = s.connectors.filter((c) => c.status === 'Charging').length; return `- **${s.name}**: ${ch} of ${s.connectors.length} connectors charging`; }).join('\n')}\nTrends by day are in [Reports](#op-reports).`;
+      }
+      if (has(q, 'real charger', 'connect', 'ocpp', 'hardware')) return 'Open [Real chargers](#op-ocpp), create a charging network, then **Add a charger**. You get a WebSocket address, the charge point ID and a password (shown once) to enter in the charger’s settings. It works with any OCPP 1.6J charger, and there’s a simulated charger to try it without hardware.';
+      return null;
+    },
+    developer(q) {
+      if (has(q, 'battery', 'soc', 'charge level')) return 'Call **GET /v1/vehicles/{id}/battery** with an access token that has the **read_battery** scope (the driver approves it in the consent flow). It returns the battery level and range. Try it in the [API explorer](#dev-explorer).';
+      if (has(q, 'webhook', 'event', 'notify')) return 'Available webhooks: **charge.started**, **charge.completed**, **battery.low**, **vehicle.connected** and **vehicle.disconnected**. Deliveries are signed so you can verify them. Set them up in [Webhooks](#dev-webhooks).';
+      if (has(q, 'consent', 'permission', 'scope', 'authori')) return 'Drivers choose their car brand, sign in with the carmaker (or pair a plug-in device) and approve each permission your app asks for. Location is always optional. They can revoke access at any time in the driver app; your app is then cut off and told to delete the data within 30 days. Details in [Docs & pricing](#dev-docs).';
+      return null;
+    },
+    admin(q) {
+      const s = VF.state;
+      if (has(q, 'health', 'network', 'status', 'overview')) { const conns = s.stations.flatMap((x) => x.connectors); const c = (k) => conns.filter((x) => x.status === k).length;
+        return `**${s.stations.filter((x) => x.status === 'online').length} of ${s.stations.length}** stations are online. Connectors: ${c('Available')} free, ${c('Charging')} charging, ${c('Faulted')} faulted. Open alerts: ${(s.alerts || []).filter((a) => !a.resolved).length}. See the [Overview](#ad-overview).`; }
+      if (has(q, 'mask', 'reveal', 'personal', 'details')) return 'Names, phone numbers and plates are masked in [Users & roles](#ad-users). Tap **Reveal** on a user and give a reason; the reveal is recorded in the audit log.';
+      if (has(q, 'audit', 'log')) return 'The audit log is on [Privacy & compliance](#ad-privacy), with consent records, data requests and retention settings.';
+      return null;
+    },
+  };
   function localAnswer(r, q) {
+    let direct = null; try { direct = DIRECT[r] ? DIRECT[r](String(q).toLowerCase()) : null; } catch (e) { direct = null; }
+    if (direct) return direct;
     const qs = new Set(words(q));
     const scored = pages(r).map((p) => { const ws = words(p.title + ' ' + (KEYWORDS[p.id] || '')); let s = 0; for (const w of ws) if (qs.has(w) || [...qs].some((x) => x.length > 3 && (w.startsWith(x) || x.startsWith(w)))) s++; return { p, s }; })
       .filter((x) => x.s > 0).sort((a, b) => b.s - a.s).slice(0, 3);
-    if (!scored.length) return `I can’t answer that without the online assistant. These pages cover most questions:\n${pages(r).slice(0, 4).map((p) => `- [${p.title}](#${p.id})`).join('\n')}`;
-    return `Here’s where to find that:\n${scored.map((x) => `- [${x.p.title}](#${x.p.id})`).join('\n')}`;
+    if (!scored.length) return `I can only answer common questions until the AI assistant is switched on. These pages cover most things:\n${pages(r).slice(0, 4).map((p) => `- [${p.title}](#${p.id})`).join('\n')}`;
+    return `I can only answer common questions until the AI assistant is switched on. Here’s where to find that:\n${scored.map((x) => `- [${x.p.title}](#${x.p.id})`).join('\n')}`;
   }
 
   // ---------------------------------------------------------------- server
@@ -152,9 +224,9 @@
   }
   function render() {
     const { panel } = shell(); const r = role(); if (!r) return;
-    const msgs = A.turns.map((t) => `<div class="ai-msg ${t.role === 'user' ? 'me' : 'bot'}${t.error ? ' err' : ''}">${t.role === 'user' ? `<p>${esc(t.text)}</p>` : format(t.text, r)}${t.local ? '<span class="ai-tag">Offline help</span>' : ''}</div>`).join('');
+    const msgs = A.turns.map((t) => `<div class="ai-msg ${t.role === 'user' ? 'me' : 'bot'}${t.error ? ' err' : ''}">${t.role === 'user' ? `<p>${esc(t.text)}</p>` : format(t.text, r)}${t.local ? '<span class="ai-tag">Built-in answer</span>' : ''}</div>`).join('');
     const driving = r === 'driver' && (() => { try { const u = user(); const v = VF.driverVehicle(VF.driver(u.driverId).id); return v && (v.status === 'in_use' || v.status === 'driving' || (v.trip && !v.trip.done && v.speed > 0)); } catch (e) { return false; } })();
-    panel.innerHTML = `<div class="ai-head"><span class="ai-badge">${icon('sparkles')}</span><div class="grow"><h2>VoltFleet assistant</h2><p>${esc(ROLE_NAME[r])}${A.mode === 'local' ? ' · offline help' : ''}</p></div>
+    panel.innerHTML = `<div class="ai-head"><span class="ai-badge">${icon('sparkles')}</span><div class="grow"><h2>VoltFleet assistant</h2><p>${esc(ROLE_NAME[r])}${A.mode === 'local' ? ' · built-in answers' : ''}</p></div>
         ${A.turns.length ? `<button type="button" class="icon-btn" data-act="ai-clear" aria-label="Start a new conversation">${icon('rotate-ccw')}</button>` : ''}
         <button type="button" class="icon-btn" data-act="ai-toggle" aria-label="Close the assistant">${icon('x')}</button></div>
       <div class="ai-body" id="ai-body" aria-live="polite">
