@@ -39,15 +39,22 @@ async function sessionUser(req: Request): Promise<string | null> {
   } catch { return null; }
 }
 
-const apiKey = Deno.env.get('ANTHROPIC_API_KEY');
-const client = apiKey ? new Anthropic({ apiKey, timeout: 60_000, maxRetries: 1 }) : null;
+// The key is read on every request, so adding or changing the secret takes effect without a redeploy (a running
+// worker keeps the environment it started with only for values read once at start-up).
+let client: Anthropic | null = null; let clientKey = '';
+function getClient(): Anthropic | null {
+  const apiKey = Deno.env.get('ANTHROPIC_API_KEY') || '';
+  if (!apiKey) { client = null; clientKey = ''; return null; }
+  if (!client || apiKey !== clientKey) { client = new Anthropic({ apiKey, timeout: 60_000, maxRetries: 1 }); clientKey = apiKey; }
+  return client;
+}
 const MODEL = Deno.env.get('ASSISTANT_MODEL') || 'claude-opus-5-5';
 const EFFORT = (Deno.env.get('ASSISTANT_EFFORT') || 'low') as 'low' | 'medium' | 'high';
 
 async function callModel(call: ModelCall): Promise<ModelResult> {
   // Server-side fallback: if the model declines on a safety classifier, the API re-runs the request on a suitable
   // fallback model inside the same call (fallbacks: 'default').
-  const res = await client!.beta.messages.create({
+  const res = await getClient()!.beta.messages.create({
     model: MODEL,
     max_tokens: 8000,
     output_config: { effort: EFFORT },
@@ -62,5 +69,5 @@ async function callModel(call: ModelCall): Promise<ModelResult> {
 
 Deno.serve((req) => handle(req, {
   store, now: Date.now, env: (k) => Deno.env.get(k), user: sessionUser,
-  model: client ? callModel : null,
+  model: getClient() ? callModel : null,
 }));
