@@ -69,6 +69,7 @@ Claude (Anthropic) through the Edge Function `supabase/functions/assistant`; the
 - **Scoped API access.** Apps only get the permissions the driver approved. Location is always optional, and webhook payloads include a station only when location was granted. Revoking access cuts the app off at once and tells it to delete the data within 30 days.
 - **Masked by default.** Admins see masked names, phones and plates. Revealing them needs a stated reason and is written to the audit log.
 - **"My location" stays on the device.** On Charging Stations, "My location" asks the browser for a position once, uses it only to sort stations by distance on that device, and never saves, syncs or sends it.
+- **Recent pages stay on the device.** Search lists the last few pages you opened, kept in this browser as page names only (no record IDs, searches or personal details), and never synced.
 - **Location stays on the phone.** No GPS traces are stored. The admin map shows only zone counts of k ≥ 3 drivers.
 - **AI assistant.** Questions go to Anthropic's API with only a non-identifying summary of the page; conversations are not stored (see above).
 - **Driver rights.** Drivers can change each consent in the app, download a copy of their data, and delete their account. Deletion erases personal data and keeps only pseudonymous billing records for the retention period.

@@ -156,8 +156,9 @@
         <header class="topbar">
           <button class="icon-btn menu-btn" data-act="sb-open" aria-label="Open menu">${icon('menu')}</button>
           <div class="topbar-title"><nav class="crumbs" id="crumbs" aria-label="Breadcrumb"></nav><h1 id="view-title"></h1></div>
+          <button class="icon-btn search-btn" data-act="search-open" aria-label="Search and quick actions" aria-expanded="false" aria-controls="g-search-box">${icon('search')}</button>
           <div class="topbar-search" id="g-search-box">
-            <label class="search-field">${icon('search')}<span class="sr-only">Search</span><input class="input" type="search" id="g-search" data-inp="g-search" placeholder="${r === 'manager' ? 'Search vehicles, stations, drivers' : 'Search pages'}" autocomplete="off" aria-controls="g-results"><kbd class="kbd">/</kbd></label>
+            <label class="search-field">${icon('search')}<span class="sr-only">Search</span><input class="input" type="search" id="g-search" data-inp="g-search" placeholder="${r === 'manager' ? 'Search or jump to… vehicles, stations, drivers' : 'Search or jump to…'}" autocomplete="off" aria-controls="g-results"><kbd class="kbd">/</kbd></label>
             <div class="pop search-pop" id="g-results" role="listbox" hidden></div>
           </div>
           <div class="topbar-tools">
@@ -170,7 +171,8 @@
         </header>
         <main id="view" class="view" tabindex="-1"></main>
       </div>
-      ${r === 'driver' ? '<nav class="tabbar" id="tabbar" aria-label="Driver app"></nav><div class="sheet-wrap" id="d-sheetwrap" hidden><div class="sheet-backdrop" data-act="d-sheet-close"></div><div class="sheet" id="d-sheet" role="dialog" aria-modal="true"></div></div>' : ''}
+      <nav class="tabbar" id="tabbar" aria-label="${r === 'driver' ? 'Driver app' : 'Main pages'}"></nav>
+      ${r === 'driver' ? '<div class="sheet-wrap" id="d-sheetwrap" hidden><div class="sheet-backdrop" data-act="d-sheet-close"></div><div class="sheet" id="d-sheet" role="dialog" aria-modal="true"></div></div>' : ''}
     </div>`;
     renderPage(false);
   }
@@ -187,7 +189,7 @@
     VF.setHTML($('#nav-links'), html);
     placeNavIndicator();
     const tb = $('#tabbar');
-    if (tb) VF.setHTML(tb, app.nav.filter((n) => !n.hidden).map((n) => `<a class="tab" href="#${n.id}" ${on === n.id ? 'aria-current="page"' : ''}>${icon(n.icon)}<span>${esc(n.label)}</span></a>`).join(''));
+    if (tb) VF.setHTML(tb, VF.ux ? VF.ux.tabbar(r, on) : '');
     const bc = $('#bell-count'); if (bc) { const n = unreadCount(); bc.hidden = !n; bc.textContent = n > 99 ? '99+' : n; }
   }
   // A highlight that glides to the active page in the sidebar.
@@ -217,11 +219,13 @@
     let caret = null; try { caret = fid ? ae.selectionStart : null; } catch (e) { caret = null; }
     // The install banner and the getting-started tips appear on the role's home page only, not on every page.
     const home = page === app.home;
-    try { view.innerHTML = (VF.install && home ? VF.install.banner() : '') + (VF.ux && home ? VF.ux.tips(current.role, page) : '') + app.pages[page](); }
+    // One prompt at a time: the tips first, then (once they're dismissed) the offer to install the app.
+    const tips = VF.ux && home ? VF.ux.tips(current.role, page) : '';
+    try { view.innerHTML = (VF.install && home && !tips ? VF.install.banner() : '') + tips + app.pages[page](); }
     catch (err) { console.error(err); view.innerHTML = VF.c.card({}, VF.c.empty({ icon: 'triangle-alert', title: 'This page could not load', text: 'Something went wrong while preparing it. Try again, or go back to the start page.', action: `<a class="btn primary" href="#${app.home}">Go to ${esc(navMeta(app.home).label)}</a>` })); }
     view._html = null;
     if (VF.maps) VF.maps.mountAll();
-    if (VF.ux) VF.ux.decorateMaps();
+    if (VF.ux) { VF.ux.decorateMaps(); VF.ux.labelTables(view); if (!keep) VF.ux.visit(current.role, page); }
     if (!keep && VF.motion) VF.motion.enter(view);
     const title = (app.title && app.title(page)) || meta.title;
     document.title = `${meta.title} · VoltFleet ${PRODUCT[current.role]}`;
@@ -291,6 +295,7 @@
     const app = appFor(current.role); q = q.trim(); const out = [];
     if (!q) return out;
     const ql = q.toLowerCase();
+    if (VF.ux) out.push(...VF.ux.quickMatch(current.role, q));
     for (const n of app.nav) if (!n.hidden && (n.label + ' ' + n.title).toLowerCase().includes(ql)) out.push({ icon: n.icon, label: n.label, sub: 'Page', href: '#' + n.id });
     if (app.search) out.push(...app.search(q));
     return out.slice(0, 10);
@@ -298,17 +303,32 @@
   function renderResults() {
     const el = $('#g-results'); if (!el) return;
     const q = shellUi.search.trim();
-    if (!q) { el.hidden = true; return; }
+    const item = (x, i) => `<li><button class="pop-item" role="option" data-act="g-go" data-i="${i}"><span class="att-ic teal">${icon(x.icon || 'search')}</span><span class="pi-text"><strong>${esc(x.label)}</strong><span class="small muted">${esc(x.sub || '')}</span></span></button></li>`;
+    if (!q) {
+      // Nothing typed yet: the role's common tasks and the pages visited lately, so most jobs start from here.
+      const quick = VF.ux && shellUi.focused ? VF.ux.quick(current.role) : []; const recent = VF.ux && shellUi.focused ? VF.ux.recent(current.role, current.page) : [];
+      shellUi.results = quick.concat(recent);
+      if (!shellUi.results.length) { el.hidden = true; if (shellUi.pop === 'search') shellUi.pop = null; return; }
+      VF.setHTML(el, `<div class="pop-group">Quick actions</div><ul class="pop-list">${quick.map(item).join('')}</ul>${recent.length ? `<div class="pop-group">Recent</div><ul class="pop-list">${recent.map((x, i) => item(x, quick.length + i)).join('')}</ul>` : ''}`);
+      el.hidden = false; shellUi.pop = 'search'; return;
+    }
     shellUi.results = runSearch(q);
-    VF.setHTML(el, shellUi.results.length ? `<ul class="pop-list">${shellUi.results.map((x, i) => `<li><button class="pop-item" role="option" data-act="g-go" data-i="${i}"><span class="att-ic teal">${icon(x.icon || 'search')}</span><span class="pi-text"><strong>${esc(x.label)}</strong><span class="small muted">${esc(x.sub || '')}</span></span></button></li>`).join('')}</ul>` : `<div class="pop-empty">${icon('search')}<span>No results for “${esc(q)}”</span></div>`);
+    VF.setHTML(el, shellUi.results.length ? `<ul class="pop-list">${shellUi.results.map(item).join('')}</ul>` : `<div class="pop-empty">${icon('search')}<span>No results for “${esc(q)}”</span></div>`);
     el.hidden = false; shellUi.pop = 'search';
   }
   function goResult(i) {
     const x = shellUi.results[i]; if (!x) return;
-    closePops(); const inp = $('#g-search'); if (inp) { inp.value = ''; inp.blur(); } shellUi.search = '';
+    closePops(); const inp = $('#g-search'); if (inp) { inp.value = ''; inp.blur(); } shellUi.search = ''; shellUi.focused = false; setSearchOpen(false);
     if (x.act && VF.ACT[x.act]) VF.ACT[x.act]({ dataset: { id: x.id, k: x.k } });
     else if (x.href) location.hash = x.href.slice(1);
   }
+  // Phones: search sits behind an icon in the top bar, so pages start higher up the screen.
+  function setSearchOpen(open) {
+    const tb = document.querySelector('.topbar'); if (!tb) return;
+    tb.classList.toggle('search-open', open);
+    const b = document.querySelector('[data-act="search-open"]'); if (b) b.setAttribute('aria-expanded', String(open));
+  }
+  function focusSearch() { const inp = $('#g-search'); if (!inp) return; setSearchOpen(true); inp.focus(); shellUi.focused = true; renderResults(); }
   function setDrawer(open) { shellUi.drawer = open; const c = $('#console'); if (c) c.classList.toggle('drawer-open', open); }
   function drawCharts() {
     if (!current) return;
@@ -382,7 +402,8 @@
     'pop-close-nav': (el) => { closePops(); setDrawer(false); location.hash = el.getAttribute('href').slice(1); },
     'g-go': (el) => goResult(+el.dataset.i),
   });
-  VF.INP['g-search'] = (el) => { shellUi.search = el.value; renderResults(); };
+  VF.INP['g-search'] = (el) => { shellUi.search = el.value; shellUi.focused = true; renderResults(); };
+  VF.ACT['search-open'] = () => { const tb = document.querySelector('.topbar'); if (tb && tb.classList.contains('search-open')) { closePops(); setSearchOpen(false); } else focusSearch(); };
 
   // ---------------------------------------------------------------- live loop
   // Several tabs can be open at once (say, a driver and an operator side by side). One visible tab leads:
@@ -444,7 +465,8 @@
     if (!VF.load()) { VF.seed(); VF.session = null; }
     VF.ensureConnect(); VF.ensureFleet();
     document.addEventListener('click', (e) => {
-      if (shellUi.pop && !e.target.closest('.pop, [data-act="bell"], [data-act="acct-menu"], #g-search-box')) closePops();
+      if (shellUi.pop && !e.target.closest('.pop, [data-act="bell"], [data-act="acct-menu"], #g-search-box, [data-act="search-open"]')) closePops();
+      if (!e.target.closest('#g-search-box, [data-act="search-open"]')) { shellUi.focused = false; if (!shellUi.search.trim()) setSearchOpen(false); }
       const go = e.target.closest('[data-href]');
       if (go && !e.target.closest('a, button, input, select, textarea, label, summary, [data-act], [data-chg], [role="button"], .map-wrap, .lmap') && /^#[a-z0-9-]+$/.test(go.dataset.href) && !String(window.getSelection ? window.getSelection() : '')) { location.hash = go.dataset.href; return; }
       const el = e.target.closest('[data-act]');
@@ -456,7 +478,9 @@
     document.addEventListener('input', (e) => { const el = e.target.closest('[data-inp]'); if (el && VF.INP[el.dataset.inp]) VF.safely(VF.INP[el.dataset.inp], el, e); });
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape' && (shellUi.pop || shellUi.drawer)) { closePops(); setDrawer(false); }
-      if (e.key === '/' && current && !/^(INPUT|SELECT|TEXTAREA)$/.test((document.activeElement || {}).tagName || '') && $('#g-search') && document.getElementById('dialog')?.hidden !== false) { e.preventDefault(); $('#g-search').focus(); }
+      if (e.key === '/' && current && !/^(INPUT|SELECT|TEXTAREA)$/.test((document.activeElement || {}).tagName || '') && $('#g-search') && document.getElementById('dialog')?.hidden !== false) { e.preventDefault(); focusSearch(); }
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && (e.key === 'k' || e.key === 'K') && current && $('#g-search') && document.getElementById('dialog')?.hidden !== false) { e.preventDefault(); focusSearch(); }
+      if (e.key === 'Escape' && e.target.getAttribute && e.target.getAttribute('id') === 'g-search') { shellUi.focused = false; closePops(); setSearchOpen(false); e.target.blur(); }
       if (e.key === 'Enter' && e.target.getAttribute('id') === 'g-search') { e.preventDefault(); if (shellUi.results.length) goResult(0); }
       if ((e.key === 'Enter' || e.key === ' ') && e.target.matches && e.target.matches('[role="button"][data-act]:not(button):not(g)')) { e.preventDefault(); e.target.click(); }
       if (e.key === 'Escape' && VF.ui.connect.flow) { VF.ui.connect.flow = null; VF.renderConnect(); }
@@ -464,7 +488,18 @@
       const g = e.target.closest && e.target.closest('g[data-act]');
       if (g && (e.key === 'Enter' || e.key === ' ') && VF.ACT[g.dataset.act]) { e.preventDefault(); VF.safely(VF.ACT[g.dataset.act], g, e); }
     });
-    window.addEventListener('hashchange', () => { closePops(); setDrawer(false); routeChange(); });
+    window.addEventListener('hashchange', () => { closePops(); setDrawer(false); shellUi.focused = false; if (!shellUi.search.trim()) setSearchOpen(false); routeChange(); });
+    // Search box: focusing it offers quick actions and recent pages; arrow keys move through the list.
+    document.addEventListener('focusin', (e) => { if (e.target.id === 'g-search' && !shellUi.focused) { shellUi.focused = true; setSearchOpen(true); renderResults(); } });
+    document.addEventListener('focusout', () => setTimeout(() => { const a = document.activeElement; if (a && a.closest && a.closest('#g-search-box')) return; if (shellUi.focused) { shellUi.focused = false; if (shellUi.pop === 'search') closePops(); if (!shellUi.search.trim()) setSearchOpen(false); } }, 120));
+    document.addEventListener('keydown', (e) => {
+      if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+      const box = e.target.closest && e.target.closest('#g-search-box'); const list = document.getElementById('g-results');
+      if (!box || !list || list.hidden) return;
+      const items = [...list.querySelectorAll('.pop-item')]; if (!items.length) return;
+      e.preventDefault(); const i = items.indexOf(document.activeElement);
+      if (e.key === 'ArrowDown') items[Math.min(items.length - 1, i + 1)].focus(); else if (i <= 0) document.getElementById('g-search').focus(); else items[i - 1].focus();
+    });
     window.addEventListener('storage', onStorage);
     VF.onRemoteState = () => { VF.ensureConnect(); VF.ensureFleet(); if (current) refreshUi(); else if (!role() && $('.auth')) { /* sign-in page: nothing live to refresh */ } };
     window.addEventListener('pagehide', () => { try { const l = JSON.parse(localStorage.getItem(LEADER_KEY) || 'null'); if (l && l.id === TAB_ID) localStorage.removeItem(LEADER_KEY); } catch (e) { /* ignore */ } });

@@ -2,7 +2,10 @@
    - Full-screen maps: every map gets an expand button (Escape or the button again closes it).
    - "My location": a one-off position from the browser, used only on this device to find the nearest chargers.
      It is never saved, synced or sent anywhere.
-   - Getting started: a short, dismissible card of tips on each role's home page, shown until "Got it". */
+   - Getting started: a short, dismissible card of tips on each role's home page, shown until "Got it".
+   - Phones: a bottom tab bar for every role (four main pages and More), and tables that read as cards.
+   - Search doubles as a quick-action launcher: with nothing typed it offers the role's common tasks and recent pages
+     (page names only, kept on this device). */
 'use strict';
 (function () {
   const { esc, icon } = VF;
@@ -55,7 +58,7 @@
 
   // ---------------------------------------------------------------- getting started
   const TIPS = {
-    manager: [['layout-grid', 'Tap any tile or card to open the page behind it.'], ['search', 'Press / or use the search box to jump to any vehicle, station or driver.'], ['sparkles', 'Ask the assistant (bottom right) about your fleet in plain words.']],
+    manager: [['layout-grid', 'Tap any tile or card to open the page behind it.'], ['search', 'Search (top of the screen) finds any vehicle, station or driver, and starts tasks like adding a vehicle.'], ['sparkles', 'Ask the assistant (bottom right) about your fleet in plain words.']],
     driver: [['bolt', 'Charge: one tap books the best charger on your route, so you skip the queue.'], ['wallet', 'Top up your wallet with MTN MoMo, Telecel Cash or AT Money.'], ['shield', 'Me: choose what data you share, any time.']],
     operator: [['plug', 'Tap a station to see its connectors and send remote commands.'], ['radio-tower', 'Real chargers: connect any OCPP 1.6J charger in a few minutes.'], ['sparkles', 'Ask the assistant (bottom right) about faults, bookings or prices.']],
     developer: [['key', 'Apps & keys: create an app and get its credentials.'], ['code', 'API explorer: try every endpoint with test vehicles.'], ['send', 'Webhooks: get told when charging starts, ends or a battery runs low.']],
@@ -69,4 +72,64 @@
   };
   VF.ACT['tips-done'] = (el) => { LS('voltfleet-os:tips:' + el.dataset.role, '1'); const c = el.closest('.tips-card'); if (c) c.remove(); };
   U.resetTips = () => { for (const r of Object.keys(TIPS)) LS('voltfleet-os:tips:' + r, null); };
+
+  // ---------------------------------------------------------------- phone tab bar
+  // Four main pages per role; everything else is one tap away under More (the full menu). Drivers keep their own five.
+  U.TABS = {
+    manager: [['m-dashboard', 'Home'], ['m-vehicles', 'Vehicles'], ['m-stations', 'Charging'], ['m-trips', 'Trips']],
+    operator: [['op-live', 'Live'], ['op-stations', 'Stations'], ['op-bookings', 'Bookings'], ['op-alerts', 'Alerts']],
+    admin: [['ad-overview', 'Overview'], ['ad-users', 'Users'], ['ad-privacy', 'Privacy'], ['ad-system', 'System']],
+    developer: [['dev-overview', 'Overview'], ['dev-apps', 'Apps'], ['dev-explorer', 'Explorer'], ['dev-docs', 'Docs']],
+  };
+  U.tabbar = (role, on) => {
+    const app = VF.apps[role]; if (!app) return '';
+    const navOf = (id) => app.nav.find((n) => n.id === id && !n.hidden);
+    if (!U.TABS[role]) return app.nav.filter((n) => !n.hidden).map((n) => `<a class="tab" href="#${n.id}" ${on === n.id ? 'aria-current="page"' : ''}>${icon(n.icon)}<span>${esc(n.label)}</span></a>`).join('');
+    const tabs = U.TABS[role].filter(([id]) => navOf(id));
+    const inTabs = tabs.some(([id]) => id === on);
+    return tabs.map(([id, label]) => { const n = navOf(id); const b = app.badge ? app.badge(id) : 0; return `<a class="tab" href="#${id}" ${on === id ? 'aria-current="page"' : ''}>${icon(n.icon)}<span>${esc(label)}</span>${b ? `<i class="tab-badge" aria-label="${b} new">${b > 9 ? '9+' : b}</i>` : ''}</a>`; }).join('')
+      + `<button type="button" class="tab" data-act="sb-open" aria-label="More pages"${inTabs ? '' : ' aria-current="page"'}>${icon('menu')}<span>More</span></button>`;
+  };
+
+  // ---------------------------------------------------------------- quick actions and recent pages (search)
+  // Each entry: [icon, label, sub, { act } or { href }, extra words to match]. Actions open the same dialogs as the buttons.
+  U.QUICK = {
+    manager: [['plug-zap', 'Start a charging session', 'Charge a vehicle at a station', { act: 'm-start-session' }, 'charge plug'], ['plus', 'Add a vehicle', 'Fleet', { act: 'm-add-vehicle' }, 'new car van'], ['user-plus', 'Add a driver', 'Fleet', { act: 'm-add-driver' }, 'new employee'], ['map-pin', 'Find a charger', 'Charging stations near a vehicle or you', { href: '#m-stations' }, 'nearest station'], ['route', 'Plan a journey', 'Trips', { href: '#m-trips' }, 'trip route dispatch']],
+    driver: [['bolt', 'Book a charger on my route', 'Holds a slot so you skip the queue', { act: 'd-auto' }, 'charge reserve'], ['plus', 'Top up my wallet', 'MTN MoMo, Telecel Cash or AT Money', { act: 'd-topup' }, 'money pay momo'], ['ticket', 'My bookings', 'Bookings', { href: '#driver-bookings' }, 'reservation slot'], ['shield', 'What I share', 'Me & privacy', { href: '#driver-privacy' }, 'privacy data consent']],
+    operator: [['activity', 'See the live network', 'Live', { href: '#op-live' }, 'status load'], ['calendar', 'Check bookings', 'Bookings', { href: '#op-bookings' }, 'reservation slot'], ['tag', 'Change prices', 'Pricing & load', { href: '#op-pricing' }, 'tariff kwh price'], ['triangle-alert', 'Open alerts', 'Alerts & OCPP', { href: '#op-alerts' }, 'fault error']],
+    admin: [['users', 'Find a user', 'Users', { href: '#ad-users' }, 'account person'], ['shield', 'Data requests', 'Privacy', { href: '#ad-privacy' }, 'erasure consent audit'], ['heart-pulse', 'System health', 'System', { href: '#ad-system' }, 'status uptime']],
+    developer: [['key', 'Create an app and key', 'Apps & keys', { href: '#dev-apps' }, 'api credentials token'], ['code', 'Try the API', 'API explorer', { href: '#dev-explorer' }, 'endpoint request'], ['send', 'Set up a webhook', 'Webhooks', { href: '#dev-webhooks' }, 'events callback'], ['file-text', 'Read the docs', 'Docs & pricing', { href: '#dev-docs' }, 'documentation price']],
+  };
+  const toResult = ([ic, label, sub, go]) => Object.assign({ icon: ic, label, sub }, go);
+  U.quick = (role) => (U.QUICK[role] || []).filter(([, , , go]) => !go.act || VF.ACT[go.act]).map(toResult);
+  // Every word typed must appear somewhere (so "add veh" finds "Add a vehicle").
+  U.quickMatch = (role, q) => { const words = q.toLowerCase().split(/\s+/).filter(Boolean); if (!words.length) return []; return (U.QUICK[role] || []).filter(([, l, s, go, kw]) => { const hay = (l + ' ' + s + ' ' + (kw || '')).toLowerCase(); return (!go.act || VF.ACT[go.act]) && words.every((w) => hay.includes(w)); }).map(toResult); };
+  const RKEY = (role) => 'voltfleet-os:recent:' + role;
+  U.visit = (role, page) => {
+    const app = VF.apps[role]; if (!app || page === app.home) return;
+    let r = []; try { r = JSON.parse(LS(RKEY(role)) || '[]'); } catch (e) { r = []; }
+    if (!Array.isArray(r)) r = [];
+    r = [page].concat(r.filter((x) => x !== page && typeof x === 'string')).slice(0, 4); LS(RKEY(role), JSON.stringify(r));
+  };
+  U.recent = (role, current) => {
+    const app = VF.apps[role]; if (!app) return [];
+    let r = []; try { r = JSON.parse(LS(RKEY(role)) || '[]'); } catch (e) { r = []; }
+    return (Array.isArray(r) ? r : []).map((id) => app.nav.find((n) => n.id === id && !n.hidden)).filter((n) => n && n.id !== current).slice(0, 3).map((n) => ({ icon: n.icon, label: n.title || n.label, sub: 'Page', href: '#' + n.id }));
+  };
+
+  // ---------------------------------------------------------------- tables that read as cards on phones
+  // Each cell carries its column name, so a narrow screen can show "Driver: Kwame" instead of a squeezed grid.
+  U.labelTables = (root) => {
+    for (const t of (root || document).querySelectorAll('#view table.t')) {
+      const heads = [...t.querySelectorAll(':scope > thead th')].map((th) => th.textContent.trim());
+      if (!heads.length) continue;
+      t.classList.add('t-cards');
+      for (const tr of t.querySelectorAll(':scope > tbody > tr')) {
+        let i = 0;
+        for (const td of tr.children) { const span = +td.getAttribute('colspan') || 1; if (!td.hasAttribute('data-label')) td.setAttribute('data-label', span > 1 ? '' : heads[i] || ''); i += span; }
+      }
+    }
+  };
+  setInterval(() => { if (document.querySelector('#view table.t td:not([data-label])')) U.labelTables(); }, 700);
 })();
+

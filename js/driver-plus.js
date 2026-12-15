@@ -30,10 +30,16 @@
     return { w, rows, balance: sum(rows, (r) => r.amount) };
   }
   VF.driverWallet = (d, u) => ledger(d, u);
+  // Last 30 days of charging against the same distance in a petrol car (8 L/100 km at GHS 14.80/L).
+  function savings(d, u, m, L) {
+    L = L || ledger(d, u);
+    const month = L.rows.filter((r) => r.kind === 'charge' && r.t >= VF.startOfDay(VF.now()) - 30 * DAY); const spent = -sum(month, (r) => r.amount); const kwh = sum(month, (r) => r.kwh);
+    const km = kwh * 0.92 / (m.eff * 1.05); const petrol = km * 8 / 100 * 14.8;
+    return { month, spent, kwh, km, petrol, saved: petrol - spent, co2: km * 0.19 - kwh * VF.CO2.GRID_KG_PER_KWH };
+  }
   function pageWallet() {
-    const { u, d, v, m } = ctx(); const L = ledger(d, u); const now = VF.now();
-    const month = L.rows.filter((r) => r.kind === 'charge' && r.t >= VF.startOfDay(now) - 30 * DAY); const spent = -sum(month, (r) => r.amount); const kwh = sum(month, (r) => r.kwh);
-    const km = kwh * 0.92 / (m.eff * 1.05); const petrol = km * 8 / 100 * 14.8; const saved = petrol - spent;
+    const { u, d, v, m } = ctx(); const L = ledger(d, u);
+    const { month, spent, kwh, km, saved } = savings(d, u, m, L);
     const low = L.balance < 60;
     return `<div class="aurora" aria-hidden="true"><i></i><i></i><i></i></div><div class="dash">
       <section class="card span-12 wallet-hero beam"><div class="wh-top"><div><span class="eyebrow">VoltFleet wallet</span><div class="wh-bal num" data-tween>${money(L.balance)}</div><span class="small">Pays bookings and charging automatically · ${esc(L.w.method.provider)} ${esc(L.w.method.to)}</span></div><span class="wh-ic">${icon('wallet')}</span></div>
@@ -117,7 +123,17 @@
   const P = app.pages;
   const home0 = P['driver-home'], charge0 = P['driver-charge'], me0 = P['driver-privacy'];
   P['driver-wallet'] = pageWallet;
-  P['driver-home'] = () => { const rb = rescueBanner(); return (rb ? `<div class="dash">${rb}</div>` : '') + home0() + homeExtras(); };
+  // A small win on every visit: what driving electric saved this month, one tap from the wallet.
+  function savingsStrip() {
+    const { u, d, m } = ctx(); if (!d.consents.telematics) return '';
+    const x = savings(d, u, m); if (!(x.saved >= 1)) return '';
+    return `<a class="win-strip span-12" href="#driver-wallet"><span class="win-ic">${icon('fuel')}</span><span class="win-text"><strong>You saved <span class="num">${money(x.saved, 0)}</span> vs petrol</strong><span class="small">Last 30 days · ${fmt.km(x.km)} driven${x.co2 >= 1 ? ` · ${fmt.n(x.co2, 0)} kg CO₂ avoided` : ''}</span></span>${icon('chevron-right', 'win-go')}</a>`;
+  }
+  // Urgent things first: when a charge is needed, the savings note waits below the home cards.
+  P['driver-home'] = () => {
+    const rb = rescueBanner(); const win = savingsStrip(); const home = home0(); const urgent = !!rb || home.includes('charge-card is-low');
+    return (rb || (win && !urgent) ? `<div class="dash">${rb || ''}${urgent ? '' : win}</div>` : '') + home + (urgent && win ? `<div class="dash">${win}</div>` : '') + homeExtras();
+  };
   P['driver-charge'] = () => { const { u, d } = ctx(); const bal = ledger(d, u).balance; return (bal < 60 ? `<div class="dash"><div class="span-12">${C.banner('warn', 'wallet', `Wallet balance ${money(bal)}. <a href="#driver-wallet">Top up</a> so your booking and charge are paid automatically.`)}</div></div>` : '') + charge0(); };
   P['driver-privacy'] = () => meExtras() + me0();
   const key0 = app.structKey;

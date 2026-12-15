@@ -1152,8 +1152,13 @@ td .select { min-width: 160px; }
   .tabbar .tab { flex: 1 0 60px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; height: 54px; font-size: 10.5px; font-weight: 500; color: var(--muted); text-decoration: none; white-space: nowrap; }
   .tabbar .tab svg { width: 20px; height: 20px; }
   .tabbar .tab[aria-current="page"] { color: var(--accent); font-weight: 600; }
-  .role-driver .view { padding-bottom: calc(90px + env(safe-area-inset-bottom, 0px)); }
-  .role-driver .toasts { bottom: calc(80px + env(safe-area-inset-bottom, 0px)); }
+  .view { padding-bottom: calc(90px + env(safe-area-inset-bottom, 0px)); }
+  .toasts { bottom: calc(80px + env(safe-area-inset-bottom, 0px)); }
+  .menu-btn { display: none; } /* More in the tab bar opens the same menu */
+  .tabbar button.tab { border: 0; background: transparent; font: inherit; font-size: 10.5px; font-weight: 500; color: var(--muted); cursor: pointer; padding: 0; }
+  .tabbar .tab { position: relative; }
+  .tabbar .tab:active { transform: scale(.94); }
+  .tab-badge { position: absolute; top: 5px; left: calc(50% + 6px); min-width: 16px; height: 16px; padding: 0 4px; border-radius: 99px; background: var(--bad); color: #fff; font: 600 10px/16px inherit; font-style: normal; text-align: center; }
 }
 @media (max-width: 720px) {
   .topbar-title { min-width: 0; flex-basis: 0; }
@@ -1971,6 +1976,46 @@ body.map-full-open .map-wrap.map-full { z-index: 95; }
   .st-toolbar .st-filters { display: none; }
   .st-toolbar .st-filters.open { display: flex; flex-wrap: wrap; gap: 10px; width: 100%; }
   .st-toolbar .st-filters .toolbar-end { margin-left: 0; }
+}
+
+/* ---------- ease of use, round 2: slim phone header, quick actions, tables as cards ---------- */
+.search-btn { display: none; }
+.pop-group { padding: 10px 16px 2px; font-size: 11.5px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+.pop-group + .pop-list { padding-top: 2px; }
+@media (max-width: 720px) {
+  .crumbs { display: none; }                      /* the page title says where you are */
+  .topbar { row-gap: 6px; }
+  .search-btn { display: grid; order: 2; }
+  .topbar-title { order: 1; flex: 1 1 0; }
+  .topbar-tools { order: 3; }
+  .topbar-search { display: none; }
+  .topbar.search-open .topbar-search { display: block; }
+}
+/* Driver home: what driving electric saved this month. */
+.win-strip { display: flex; align-items: center; gap: 14px; padding: 14px 18px; border-radius: var(--radius, 16px); text-decoration: none; color: var(--ink);
+  background: linear-gradient(100deg, color-mix(in srgb, var(--lime, #a3e635) 22%, var(--surface)) 0%, var(--surface) 70%); border: 1px solid color-mix(in srgb, var(--lime, #a3e635) 45%, var(--line)); transition: transform .15s ease, box-shadow .15s ease; }
+.win-strip:hover { transform: translateY(-1px); box-shadow: var(--shadow-sm, var(--shadow)); }
+.win-ic { flex: 0 0 auto; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 12px; background: color-mix(in srgb, var(--lime, #a3e635) 40%, var(--surface)); color: var(--ink); }
+.win-ic svg { width: 20px; height: 20px; }
+.win-text { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.win-text strong { font-size: 15.5px; }
+.win-text .small { color: var(--muted); }
+.win-go { flex: 0 0 auto; color: var(--muted); }
+/* Phones: a needed charge comes before everything else on the driver's home. */
+@media (max-width: 720px) { .role-driver .dash > .charge-card.is-low { order: -1; } }
+/* Tables on phones: each row becomes a small card, each cell labelled with its column. */
+@media (max-width: 640px) {
+  table.t-cards:not(.matrix):not(.access), table.t-cards:not(.matrix):not(.access) tbody { display: block; width: 100%; }
+  table.t-cards:not(.matrix):not(.access) thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  table.t-cards:not(.matrix):not(.access) tr { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; padding: 12px 16px; border-bottom: 1px solid var(--line); }
+  table.t-cards:not(.matrix):not(.access) tbody tr:last-child { border-bottom: 0; }
+  table.t-cards:not(.matrix):not(.access) td { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 0; border: 0; text-align: right; min-width: 0; overflow-wrap: anywhere; }
+  table.t-cards:not(.matrix):not(.access) td::before { content: attr(data-label); flex: 0 0 auto; max-width: 48%; color: var(--muted); font-size: 12px; font-weight: 500; text-align: left; }
+  table.t-cards:not(.matrix):not(.access) td[data-label=""]::before { content: none; }
+  table.t-cards:not(.matrix):not(.access) td:first-child { display: block; text-align: left; font-weight: 600; font-size: 14px; margin-bottom: 2px; }
+  table.t-cards:not(.matrix):not(.access) td:first-child::before { content: none; }
+  table.t-cards:not(.matrix):not(.access) td:empty { display: none; }
+  .table-wrap:has(> table.t-cards:not(.matrix):not(.access)) { overflow-x: visible; }
 }
 
 @media (prefers-reduced-motion: reduce) {

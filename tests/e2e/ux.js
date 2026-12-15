@@ -119,7 +119,9 @@ const BLOCK = /supabase\.co|cartocdn|osrm|wikipedia|wikimedia|open-meteo|fonts\.
     await p.click('.map-wrap.map-full .map-full-btn'); await p.waitForTimeout(300);
     ok(await p.evaluate(() => !document.querySelector('.map-wrap.map-full')), 'phone full screen: the close button works');
     await go(p, 'm-dashboard');
-    ok(!!(await p.$('.install-banner')), 'phone: the install banner still shows on the home page');
+    ok(!(await p.$('.install-banner')) && !!(await p.$('#view .tips-card')), 'phone home: one prompt at a time (tips first, no install offer yet)');
+    await p.click('[data-act="tips-done"]'); await go(p, 'm-vehicles'); await go(p, 'm-dashboard');
+    ok(!!(await p.$('.install-banner')), 'phone home: once the tips are done, the install offer shows');
     await ctx.close();
   }
   ok(errs.length === 0, 'no page errors' + (errs.length ? ': ' + errs.slice(0, 3).join(' | ') : ''));
