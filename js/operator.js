@@ -183,28 +183,83 @@
       </div>`;
   }
 
+  // Stations, simple first: one plain line on how the site is doing, three numbers, and a tile per charger with the one
+  // action that matters. The timeline, site details, every command and the session table sit behind "Show details".
+  const PLAIN = { Available: ['ok', 'Free'], Charging: ['charge', 'Charging'], Preparing: ['charge', 'Plugging in'], Finishing: ['charge', 'Unplugging'], SuspendedEV: ['warn', 'Paused by car'], Reserved: ['accent', 'Held for a booking'], Faulted: ['bad', 'Needs attention'], Unavailable: ['warn', 'Turned off'] };
+  function plainPill(c) { const [cls, label] = PLAIN[c.status] || ['', c.status]; return pill(cls, c.status === 'Unavailable' && c.until ? 'Restarting' : label); }
+  function mainAction(c) {
+    const b = (act, label, cls, ic) => `<button class="btn small ${cls || ''}" data-act="op-cmd" data-c="${c.id}" data-cmd="${act}">${ic ? icon(ic) : ''}${label}</button>`;
+    if (c.status === 'Charging') return b('stop', 'Stop charging');
+    if (c.status === 'Faulted') return b('reset', 'Restart charger', 'primary', 'refresh-cw');
+    if (c.status === 'Unavailable' && !c.until) return b('enable', 'Turn on', 'primary');
+    if (c.status === 'Available') return b('disable', 'Turn off');
+    return '';
+  }
+  function connTile(c) {
+    const se = c.session; const nb = VF.nextBooking(c); const res = c.reservedFor && VF.booking(c.reservedFor);
+    let line;
+    if (se) line = `<strong>${esc(se.model)}</strong> · ${VF.isDC(c.type) ? `<span data-live="${c.id}-soc">${sessionSoc(c)}</span> · ` : ''}<span data-live="${c.id}-kw">${fmt.kw(se.kw)}</span><br><span class="muted">About done at ${VF.fmtTime(VF.freeAt(c))}</span>`;
+    else if (c.status === 'Faulted') line = `<span class="bad-text">${esc(c.error || 'The charger reported a fault')}</span><br><span class="muted">A restart fixes most faults.</span>`;
+    else if (c.status === 'Unavailable') line = c.until ? 'Back in a minute or two' : '<span class="muted">Drivers can’t book or use it until you turn it on.</span>';
+    else if (res) line = `For <span class="mono">${esc(res.code)}</span> · ${esc(res.model)}<br><span class="muted">Arriving ${bookingEta(res)}</span>`;
+    else if (nb && nb.start - VF.now() < 3 * HOUR) line = `Next booking at <strong>${VF.fmtTime(nb.start)}</strong><br><span class="muted">${esc(nb.model)}</span>`;
+    else line = '<span class="muted">No bookings soon. Walk-ins welcome.</span>';
+    return `<article class="opc${se && c.status === 'Charging' ? ' is-charging' : ''}${c.status === 'Faulted' ? ' is-fault' : ''}">
+      <div class="opc-head"><div><h3>${esc(c.label)}</h3><span class="faint small">${esc(c.type)} · ${c.kw} kW</span></div>${plainPill(c)}</div>
+      <p class="opc-line">${line}</p>
+      <div class="opc-act">${mainAction(c)}</div></article>`;
+  }
   function pageStations() {
     const sts = myStations();
     if (!ui.station || !mine(ui.station)) ui.station = sts[0].id;
     const st = VF.station(ui.station); const now = VF.now();
-    const t0 = now - 3 * HOUR, t1 = now + 5 * HOUR;
-    const rows = st.connectors.map((c) => ({ label: `${c.label} ${c.type} ${c.kw}` }));
-    const past = VF.state.sessions.filter((x) => x.stationId === st.id && x.end > t0);
-    const today = VF.state.sessions.filter((x) => x.stationId === st.id).slice(0, 25);
-    return `<div class="row between"><div class="seg" role="group" aria-label="Station">${sts.map((s) => `<button type="button" data-act="op-open" data-id="${s.id}" aria-pressed="${s.id === st.id}">${esc(s.name)}</button>`).join('')}</div></div>
+    const midnight = new Date(now); midnight.setHours(0, 0, 0, 0);
+    const doneToday = VF.state.sessions.filter((x) => x.stationId === st.id && x.end >= midnight.getTime());
+    const cs = st.connectors; const n = cs.length;
+    const charging = cs.filter((c) => c.session && c.status === 'Charging').length;
+    const faulted = cs.filter((c) => c.status === 'Faulted');
+    const free = cs.filter((c) => c.status === 'Available').length;
+    const arriving = VF.state.bookings.filter((b) => b.stationId === st.id && b.status === 'confirmed' && b.start < now + 2 * HOUR).length;
+    const load = stationLoad(st);
+    const headline = st.status !== 'online' ? 'This station is offline'
+      : faulted.length ? `${faulted.length} charger${faulted.length === 1 ? ' needs' : 's need'} attention`
+        : charging ? `${charging} of ${n} chargers in use` : `All ${n} chargers are free`;
+    const sub = [arriving ? `${arriving} booking${arriving === 1 ? '' : 's'} arriving in the next 2 hours` : 'No bookings in the next 2 hours', `${free} free now`, `using <span data-live="${st.id}-load">${fmt.n(load)}</span> of ${st.capKw} kW`];
+    const kwh = sum(doneToday, (x) => x.kwh) + sum(cs, (c) => (c.session ? c.session.kwh : 0));
+    const rev = sum(doneToday, (x) => x.cost);
+    const picker = sts.length > 1 ? `<div class="seg op-st-pick" role="group" aria-label="Station">${sts.map((s) => `<button type="button" data-act="op-open" data-id="${s.id}" aria-pressed="${s.id === st.id}">${esc(s.name)}</button>`).join('')}</div>` : '';
+    return `${picker}
+      <section class="card op-st-hero${faulted.length || st.status !== 'online' ? ' is-warn' : ''}">
+        <div class="op-st-top"><span class="eyebrow">${icon('pin')}${esc(st.name)} · ${esc(VF.PLACES[st.node].name)}</span>${pill(st.status === 'online' ? 'ok' : 'warn', st.status === 'online' ? 'Online' : 'Offline')}</div>
+        <h2>${headline}</h2><p>${sub.join(' · ')}</p>
+      </section>
+      <section class="stat-grid sc-tiles">
+        ${VF.kpi('Cars today', fmt.n(doneToday.length + charging), '', `${charging} charging now`)}
+        ${VF.kpi('Energy today', fmt.n(kwh), ' kWh', 'delivered to cars')}
+        ${VF.kpi('Earned today', fmt.money(rev, 0), '', 'finished sessions', '', '#op-reports')}
+      </section>
+      <section class="opc-grid" aria-label="Chargers">${cs.map(connTile).join('')}</section>
+      <div class="op-more"><button type="button" class="btn sc-details-btn" data-act="op-details" aria-controls="op-st-details" aria-expanded="${!!ui.stDetails}">${icon('sliders')}${ui.stDetails ? 'Hide details' : 'Show details'}</button>
+        ${ui.stDetails ? '' : '<span class="faint small">Timeline, site settings, every charger command and the session list</span>'}</div>
+      ${ui.stDetails ? stationDetails(st) : ''}`;
+  }
+  function stationDetails(st) {
+    const now = VF.now();
+    const recent = VF.state.sessions.filter((x) => x.stationId === st.id).slice(0, 25);
+    return `<div id="op-st-details" class="stack">
       <div class="grid g-main">
-        <section class="panel"><div class="panel-head"><div><h2>Connector timeline</h2><div class="sub">Past 3 hours and next 5 hours: sessions, live charging and held booking slots</div></div>
+        <section class="panel"><div class="panel-head"><div><h2>Charger timeline</h2><div class="sub">Past 3 hours and next 5 hours: sessions, live charging and held booking slots</div></div>
           <div class="legend"><span><i style="background:var(--line-strong)"></i>Completed</span><span><i style="background:var(--charge)"></i>Charging (est. end)</span><span><i style="background:var(--accent)"></i>Booked slot</span></div></div>
           <div class="panel-body"><div class="chart-slot" data-chart="op-timeline"></div></div></section>
         <section class="panel"><div class="panel-head"><h2>Site</h2>${pill(st.status === 'online' ? 'ok' : 'warn', st.status === 'online' ? 'Online' : 'Offline')}</div>
-          <div class="panel-body"><dl class="dl"><dt>Location</dt><dd>${esc(VF.PLACES[st.node].name)}</dd><dt>Grid connection limit</dt><dd class="num">${st.capKw} kW</dd><dt>Load now</dt><dd class="num" data-live="${st.id}-load">${fmt.n(stationLoad(st))}</dd><dt>Load balancing</dt><dd>${st.lb === 'priority' ? 'Bookings first' : 'Equal share'}</dd><dt>Connectors</dt><dd>${st.connectors.length}</dd><dt>Bookings next 8 h</dt><dd>${VF.state.bookings.filter((b) => b.stationId === st.id && b.status === 'confirmed' && b.start < now + 8 * HOUR).length}</dd></dl>
+          <div class="panel-body"><dl class="dl"><dt>Location</dt><dd>${esc(VF.PLACES[st.node].name)}</dd><dt>Grid connection limit</dt><dd class="num">${st.capKw} kW</dd><dt>Load now</dt><dd class="num" data-live="${st.id}-load">${fmt.n(stationLoad(st))}</dd><dt>Load balancing</dt><dd>${st.lb === 'priority' ? 'Bookings first' : 'Equal share'}</dd><dt>Chargers</dt><dd>${st.connectors.length}</dd><dt>Bookings next 8 h</dt><dd>${VF.state.bookings.filter((b) => b.stationId === st.id && b.status === 'confirmed' && b.start < now + 8 * HOUR).length}</dd></dl>
           <div class="spark-lg" data-live="${st.id}-spark">${VF.sparkline((VF.loadSamples[st.id] || []).map((x) => x.kw), 320, 60, st.capKw)}</div><div class="faint small">Site load, recent minutes. Dashed line: grid limit.</div></div></section>
       </div>
-      <section class="panel"><div class="panel-head"><h2>Connectors</h2><span class="faint small">Commands are sent over OCPP and logged</span></div><div class="panel-body conn-list">${st.connectors.map(connRow).join('')}</div></section>
+      <section class="panel"><div class="panel-head"><h2>All charger commands</h2><span class="faint small">Sent over OCPP and logged</span></div><div class="panel-body conn-list">${st.connectors.map(connRow).join('')}</div></section>
       <section class="panel"><div class="panel-head"><h2>Recent sessions</h2><button class="btn small" data-act="op-csv" data-scope="station">${icon('download')}CSV</button></div>
-        <div class="table-wrap"><table class="t"><thead><tr><th>Ended</th><th>Connector</th><th>Vehicle</th><th>Driver</th><th>Booking</th><th class="r">Energy</th><th class="r">Revenue</th></tr></thead><tbody>
-        ${today.map((x) => `<tr><td class="num">${VF.fmtTime(x.end)}</td><td>${esc(VF.connector(x.connectorId).label)} · ${esc(x.type)}</td><td>${esc(x.model)}</td><td class="mono small">${esc(x.driverId ? who(x.driverId) : x.fleet ? `Fleet · ${x.fleet}` : 'Walk-in guest')}</td><td>${x.bookingId ? pill('accent plain', 'Booked') : '<span class="faint">Walk-in</span>'}</td><td class="r num">${fmt.kwh(x.kwh)}</td><td class="r num">${fmt.money(x.cost)}</td></tr>`).join('') || '<tr><td colspan="7" class="empty">No sessions yet today.</td></tr>'}
-        </tbody></table></div></section>`;
+        <div class="table-wrap"><table class="t"><thead><tr><th>Ended</th><th>Charger</th><th>Vehicle</th><th>Driver</th><th>Booking</th><th class="r">Energy</th><th class="r">Revenue</th></tr></thead><tbody>
+        ${recent.map((x) => `<tr><td class="num">${VF.fmtTime(x.end)}</td><td>${esc(VF.connector(x.connectorId).label)} · ${esc(x.type)}</td><td>${esc(x.model)}</td><td class="mono small">${esc(x.driverId ? who(x.driverId) : x.fleet ? `Fleet · ${x.fleet}` : 'Walk-in guest')}</td><td>${x.bookingId ? pill('accent plain', 'Booked') : '<span class="faint">Walk-in</span>'}</td><td class="r num">${fmt.kwh(x.kwh)}</td><td class="r num">${fmt.money(x.cost)}</td></tr>`).join('') || '<tr><td colspan="7" class="empty">No sessions yet today.</td></tr>'}
+        </tbody></table></div></section></div>`;
   }
   function drawTimeline(slot) {
     const st = VF.station(ui.station); if (!st) return;
@@ -341,7 +396,7 @@
     roleLabel: () => op().name,
     nav: [
       { id: 'op-live', label: 'Live', icon: 'grid', title: 'Live network', eyebrow: 'Charge point operator' },
-      { id: 'op-stations', label: 'Stations', icon: 'plug', title: 'Stations & connectors', eyebrow: 'Charge point operator' },
+      { id: 'op-stations', label: 'Stations', icon: 'plug', title: 'Stations', eyebrow: 'Charge point operator' },
       { id: 'op-bookings', label: 'Bookings', icon: 'calendar', title: 'Bookings', eyebrow: 'Charge point operator' },
       { id: 'op-pricing', label: 'Pricing & load', icon: 'tag', title: 'Pricing & smart charging', eyebrow: 'Charge point operator' },
       { id: 'op-reports', label: 'Reports', icon: 'chart', title: 'Reports', eyebrow: 'Charge point operator' },
@@ -373,10 +428,12 @@
     VF.ocpp(st.id, c.id, '←', names[action].split(' ')[0] + '.conf', 'Accepted');
     VF.audit(me().id, 'remote-command', `${st.name} ${c.label}: ${names[action]}`);
     VF.save(); VF.rerender();
-    VF.toast(`${c.label} at ${st.name}: ${names[action]} accepted.${note}`);
+    const said = { stop: 'Charging stopped', unlock: 'Cable unlocked', reset: 'Restarting, back in a minute or two', disable: 'Turned off', enable: 'Turned on, drivers can use it again' };
+    VF.toast(`${c.label} at ${st.name}: ${said[action]}.${note}`);
   }
   Object.assign(VF.ACT, {
     'op-cmd': (el) => command(VF.connector(el.dataset.c), el.dataset.cmd),
+    'op-details': () => { ui.stDetails = !ui.stDetails; VF.rerender(); if (ui.stDetails) requestAnimationFrame(() => { const d = document.getElementById('op-st-details'); if (d && d.scrollIntoView) d.scrollIntoView({ block: 'start', behavior: 'smooth' }); }); },
     'op-open': (el) => { ui.station = el.dataset.id; if (VF.route() !== 'op-stations') location.hash = 'op-stations'; else VF.rerender(); },
     'op-btab': (el) => { ui.bookTab = el.dataset.k; VF.rerender(); },
     'op-days': (el) => { ui.repDays = +el.dataset.d; VF.rerender(); },

@@ -153,6 +153,33 @@ const BLOCK = /supabase\.co|cartocdn|maptiler|osrm|wikipedia|wikimedia|open-mete
     await ctx.close();
   }
 
+  // ---------------------------------------------------------------- operator Stations, simple first
+  {
+    const { ctx, p } = await open({}, 'operator');
+    await go(p, 'op-stations');
+    const o = await p.evaluate(() => ({ h: document.querySelector('.op-st-hero h2').textContent, tiles: document.querySelectorAll('.sc-tiles .kpi').length,
+      opc: document.querySelectorAll('.opc').length, conns: VF.station(VF.ui.operator.station).connectors.length, details: !!document.getElementById('op-st-details'),
+      title: document.querySelector('h1') ? document.querySelector('h1').textContent : '', jargon: /RemoteStop|ChangeAvailability|n\/a \(AC\)/.test(document.querySelector('.opc-grid').textContent) }));
+    ok(/chargers? (in use|are free|need)|offline/i.test(o.h), `operator stations: one plain line on how the site is doing (${o.h})`);
+    ok(o.tiles === 3, 'operator stations: three numbers');
+    ok(o.opc === o.conns, `operator stations: a simple tile per charger (${o.opc})`);
+    ok(!o.details && !o.jargon, 'operator stations: timeline, OCPP commands and tables folded away; no jargon on the tiles');
+    ok(/^Stations$/.test(o.title.trim()), `operator stations: short title (${o.title.trim()})`);
+    // a faulted charger rises to the top line and offers a restart in plain words
+    await p.evaluate(() => { const c = VF.station(VF.ui.operator.station).connectors.find((x) => !x.session); c.status = 'Faulted'; c.error = 'Ground fault'; VF.rerender(); });
+    await p.waitForTimeout(400);
+    const f = await p.evaluate(() => ({ h: document.querySelector('.op-st-hero h2').textContent, warn: document.querySelector('.op-st-hero').classList.contains('is-warn'), btn: (document.querySelector('.opc.is-fault [data-cmd="reset"]') || {}).textContent || '' }));
+    ok(/needs attention/.test(f.h) && f.warn && /Restart charger/.test(f.btn), `operator stations: a fault says "needs attention" with a Restart button (${f.h})`);
+    await p.click('.opc.is-fault [data-cmd="reset"]'); await p.waitForTimeout(400);
+    const t = await p.evaluate(() => document.getElementById('toasts').textContent);
+    ok(/Restarting/.test(t) && !/Reset \(Soft\)|accepted/.test(t), `operator stations: the result is said plainly (${t.trim().slice(0, 70)})`);
+    await p.click('[data-act="op-details"]'); await p.waitForTimeout(700);
+    ok(await p.evaluate(() => !!document.getElementById('op-st-details') && !!document.querySelector('#op-st-details [data-chart="op-timeline"] svg, #op-st-details [data-chart="op-timeline"] *') && document.querySelectorAll('#op-st-details .conn-row').length > 0), 'operator stations: Show details opens the timeline and every command');
+    await p.click('[data-act="op-details"]'); await p.waitForTimeout(400);
+    ok(await p.evaluate(() => !document.getElementById('op-st-details')), 'operator stations: and folds them away');
+    await ctx.close();
+  }
+
   ok(!errs.length, 'no page errors' + (errs.length ? ': ' + errs.slice(0, 3).join(' | ') : ''));
   await b.close();
 })();
