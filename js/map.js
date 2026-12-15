@@ -160,7 +160,8 @@
     if (M.failed) return;
     M.failed = true;
     for (const id of Object.keys(M.instances)) destroy(id);
-    VF.toast('Street map tiles could not load, so the schematic map is shown.');
+    let told = false; try { told = sessionStorage.getItem('voltfleet-os:map-fallback') === '1'; sessionStorage.setItem('voltfleet-os:map-fallback', '1'); } catch (e) { /* not kept */ }
+    if (!told) VF.toast('Street map tiles could not load, so the schematic map is shown.');
     if (VF.rerender) VF.rerender();
   }
 

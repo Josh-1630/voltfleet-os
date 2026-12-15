@@ -1943,6 +1943,36 @@ a.stat-card { display: flex; }
   .ai-panel { right: 8px; left: 8px; width: auto; bottom: calc(8px + env(safe-area-inset-bottom, 0px)); top: calc(8px + env(safe-area-inset-top, 0px)); height: auto; }
 }
 
+/* Ease of use (js/ux.js): full-screen maps, getting-started tips, folding filters on phones */
+.map-full-btn { position: absolute; z-index: 500; top: 10px; right: 10px; width: 36px; height: 36px; display: grid; place-items: center; border-radius: 10px; border: 1px solid var(--line); background: var(--surface); color: var(--text); box-shadow: var(--shadow-sm); cursor: pointer; }
+.map-full-btn svg { width: 18px; height: 18px; }
+.map-full-btn:hover { border-color: var(--accent); color: var(--accent); }
+.map-wrap.map-full { position: fixed; inset: 0; z-index: 62; border-radius: 0; background: var(--bg); padding: 0; margin: 0; }
+.map-wrap.map-full > .lmap, .map-wrap.map-full > svg.map { width: 100%; height: 100% !important; max-height: none; min-height: 0; aspect-ratio: auto; display: block; }
+.map-wrap.map-full .map-full-btn { top: calc(12px + env(safe-area-inset-top, 0px)); right: calc(12px + env(safe-area-inset-right, 0px)); width: 44px; height: 44px; }
+body.map-full-open { overflow: hidden; }
+/* A transformed, filtered or animated container would pin the full-screen map to itself instead of the window, so the
+   map's containers (only those: markers inside the map are positioned with transforms) drop them while it is open. */
+.map-full-ancestor { transform: none !important; animation: none !important; filter: none !important; backdrop-filter: none !important; contain: none !important; will-change: auto !important; }
+body.map-full-open .ai-fab, body.map-full-open .topbar, body.map-full-open .sidebar, body.map-full-open .tabbar, body.map-full-open .toasts { visibility: hidden; }
+body.map-full-open .map-wrap.map-full { z-index: 95; }
+.tips-card { background: var(--accent-soft); border: 1px solid color-mix(in srgb, var(--accent) 30%, var(--line)); border-radius: var(--r); padding: 14px 16px; margin-bottom: 16px; }
+.tips-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
+.tips-head strong { display: inline-flex; align-items: center; gap: 8px; font-size: 14.5px; }
+.tips-head svg { width: 17px; height: 17px; color: var(--accent); }
+.tips-card ul { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.tips-card li { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; }
+.tips-card li svg { width: 16px; height: 16px; flex: none; margin-top: 2px; color: var(--accent); }
+.st-toolbar .st-filters { display: contents; }
+.st-filter-btn { display: none; }
+@media (max-width: 720px) {
+  .tips-card ul { grid-template-columns: minmax(0, 1fr); }
+  .st-filter-btn { display: inline-flex; }
+  .st-toolbar .st-filters { display: none; }
+  .st-toolbar .st-filters.open { display: flex; flex-wrap: wrap; gap: 10px; width: 100%; }
+  .st-toolbar .st-filters .toolbar-end { margin-left: 0; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   * { animation: none !important; transition: none !important; }
 }

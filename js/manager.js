@@ -388,8 +388,10 @@
 
   // ---------------------------------------------------------------- Charging Stations
   function stationRows() {
-    const ports = fleetPorts(); const from = ui.stFrom;
-    const fromNode = from.startsWith('dp') ? VF.depotNode(from) : (() => { const v = VF.fleetVehicle(from); const p = VF.fleetPos(v); return VF.nearestNode(p.lat, p.lon); })();
+    const ports = fleetPorts(); let from = ui.stFrom;
+    // 'me': the browser's position, used here only (js/ux.js). Without a fix, fall back to the first depot.
+    if (from === 'me' && !(VF.ux && VF.ux.hereNode())) from = F().depots[0].id;
+    const fromNode = from === 'me' ? VF.ux.hereNode() : from.startsWith('dp') ? VF.depotNode(from) : (() => { const v = VF.fleetVehicle(from); if (!v) return VF.depotNode(F().depots[0].id); const p = VF.fleetPos(v); return VF.nearestNode(p.lat, p.lon); })();
     return VF.state.stations.map((st) => {
       const comp = st.connectors.filter((c) => ports.includes(c.type));
       const types = ui.stConn === 'all' ? comp : comp.filter((c) => c.type === ui.stConn);
@@ -408,14 +410,20 @@
   }
   function pageStations() {
     const rows = stationRows(); const ports = fleetPorts();
-    const fromOpts = F().depots.map((d) => [d.id, d.name]).concat(F().vehicles.filter((v) => v.status !== 'offline').map((v) => [v.id, v.name]));
-    return `<div class="toolbar">
+    const fromOpts = [['me', 'My location']].concat(F().depots.map((d) => [d.id, d.name]), F().vehicles.filter((v) => v.status !== 'offline').map((v) => [v.id, v.name]));
+    const nFilters = (ui.stConn !== 'all') + (ui.stSpeed !== 'all') + (ui.stAvail ? 1 : 0);
+    // On phones the filters fold behind one button so the stations (or the map) come first.
+    return `<div class="toolbar st-toolbar">
         ${C.seg([['list', 'List', 'list'], ['map', 'Map', 'map']], ui.stView, 'm-stview')}
+        <button type="button" class="btn st-filter-btn" data-act="m-stfilters" aria-expanded="${ui.stFiltersOpen ? 'true' : 'false'}" aria-controls="st-filters">${icon('filter')}Filters${nFilters ? ` <span class="badge accent">${nFilters}</span>` : ''}</button>
+        <div class="st-filters${ui.stFiltersOpen ? ' open' : ''}" id="st-filters">
         <label class="inline-field">${icon('plug-zap')}<span class="sr-only">Connector</span>${C.select('stconn', [['all', 'All connectors']].concat(ports.map((p) => [p, p])), ui.stConn, 'data-chg="m-stconn"')}</label>
         ${C.seg([['all', 'Any speed'], ['ac', 'AC'], ['dc', 'DC 50+ kW'], ['ultra', '100+ kW']], ui.stSpeed, 'm-stspeed')}
         <label class="check"><input type="checkbox" id="m-stavail" data-chg="m-stavail" ${ui.stAvail ? 'checked' : ''}>Available now</label>
         <label class="inline-field toolbar-end">${icon('navigation')}<span class="small muted">Distance from</span>${C.select('stfrom', fromOpts, ui.stFrom, 'data-chg="m-stfrom"')}</label>
+        </div>
       </div>
+      ${ui.stFrom === 'me' && VF.ux && VF.ux.here ? `<p class="small muted">${icon('locate-fixed')} Distances from your location. It stays on this device and isn’t saved or shared.</p>` : ''}
       <p class="small muted">${rows.length} of ${VF.state.stations.length} stations have connectors that fit your fleet (${esc(ports.join(', '))}).</p>
       ${!rows.length ? C.card({}, C.empty({ icon: 'map-pin', title: 'No stations match', text: 'Loosen the filters to see more stations.', action: `<button class="btn" data-act="m-stclear">Reset filters</button>` }))
         : ui.stView === 'list' ? `<div class="st-list">${rows.map(stationCard).join('')}</div>`
@@ -592,7 +600,12 @@
     'm-stview': (el) => { ui.stView = el.dataset.k; VF.rerender(); },
     'm-stspeed': (el) => { ui.stSpeed = el.dataset.k; VF.rerender(); },
     'm-stclear': () => { ui.stConn = 'all'; ui.stSpeed = 'all'; ui.stAvail = false; VF.rerender(); },
-    'm-stsel': (el) => { ui.stSel = el.dataset.id; VF.rerender(); },
+    'm-stsel': (el) => {
+      ui.stSel = el.dataset.id; VF.rerender();
+      // On narrow screens the details sit below the map: bring them into view.
+      if (window.matchMedia && window.matchMedia('(max-width: 1100px)').matches) setTimeout(() => { const s = document.querySelector('#view .st-item.sel'); if (s) s.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); }, 50);
+    },
+    'm-stfilters': () => { ui.stFiltersOpen = !ui.stFiltersOpen; VF.rerender(); },
     'm-stsel-go': (el) => { ui.stSel = el.dataset.id; ui.stView = 'map'; ui.stAvail = false; ui.stConn = 'all'; ui.stSpeed = 'all'; if (VF.route() === 'm-stations') VF.rerender(); else location.hash = 'm-stations'; },
     'm-sesstab': (el) => { ui.sessTab = el.dataset.k; VF.rerender(); },
     'm-sessdays': (el) => { ui.sessDays = +el.dataset.k; VF.rerender(); },
@@ -606,7 +619,11 @@
     'm-assign': (el) => { const dr = el.value ? VF.fleetDriver(el.value) : null; if (el.value && !dr) { VF.rerender(); return; } VF.fleet.assign(el.dataset.id, el.value || null); VF.save(); VF.toast(dr ? `${dr.name} assigned` : 'Driver unassigned'); VF.rerender(); },
     'm-stconn': (el) => { ui.stConn = el.value; VF.rerender(); },
     'm-stavail': (el) => { ui.stAvail = el.checked; VF.rerender(); },
-    'm-stfrom': (el) => { ui.stFrom = el.value; VF.rerender(); },
+    'm-stfrom': (el) => {
+      if (el.value !== 'me') { ui.stFrom = el.value; VF.rerender(); return; }
+      const prev = ui.stFrom; el.disabled = true;
+      VF.ux.locate().then((here) => { ui.stFrom = here ? 'me' : prev; VF.rerender(); });
+    },
     'm-sessv': (el) => { ui.sessVehicle = el.value; VF.rerender(); },
     'm-ss-vehicle': (el) => { const form = el.form; const st = form.station; const opts = VF.fleetChargeOptions(VF.fleetVehicle(el.value)); st.innerHTML = [['', 'Nearest station with a free connector']].concat(opts.map((o) => [o.st.id, `${o.st.name} · ${fmt.km(o.km)}${o.free ? '' : ' · busy'}`])).map(([v, l]) => `<option value="${esc(v)}">${esc(l)}</option>`).join(''); },
   });

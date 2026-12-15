@@ -215,10 +215,13 @@
     const y = window.scrollY;
     const ae = document.activeElement; const fid = ae && ae.id && view.contains(ae) ? ae.id : null;
     let caret = null; try { caret = fid ? ae.selectionStart : null; } catch (e) { caret = null; }
-    try { view.innerHTML = (VF.install ? VF.install.banner() : '') + app.pages[page](); }
+    // The install banner and the getting-started tips appear on the role's home page only, not on every page.
+    const home = page === app.home;
+    try { view.innerHTML = (VF.install && home ? VF.install.banner() : '') + (VF.ux && home ? VF.ux.tips(current.role, page) : '') + app.pages[page](); }
     catch (err) { console.error(err); view.innerHTML = VF.c.card({}, VF.c.empty({ icon: 'triangle-alert', title: 'This page could not load', text: 'Something went wrong while preparing it. Try again, or go back to the start page.', action: `<a class="btn primary" href="#${app.home}">Go to ${esc(navMeta(app.home).label)}</a>` })); }
     view._html = null;
     if (VF.maps) VF.maps.mountAll();
+    if (VF.ux) VF.ux.decorateMaps();
     if (!keep && VF.motion) VF.motion.enter(view);
     const title = (app.title && app.title(page)) || meta.title;
     document.title = `${meta.title} · VoltFleet ${PRODUCT[current.role]}`;
