@@ -382,9 +382,11 @@
     'op-days': (el) => { ui.repDays = +el.dataset.d; VF.rerender(); },
     'op-bcancel': (el) => {
       const b = VF.booking(el.dataset.id); if (!b || !mine(b.stationId)) return;
-      VF.cancelBooking(b.id, me().id, 'Cancelled by operator');
-      if (!b.sim) VF.notify(b.driverId, 'Booking cancelled by the station', `${VF.station(b.stationId).name} cancelled ${b.code}. No fee. Tap "Book on my route" for another slot.`);
-      VF.audit(me().id, 'booking-cancel', b.code); VF.save(); VF.rerender(); VF.toast(`${b.code} cancelled. The driver was notified.`);
+      VF.undoable(`${b.code} cancelled. The driver was notified.`, () => {
+        VF.cancelBooking(b.id, me().id, 'Cancelled by operator');
+        if (!b.sim) VF.notify(b.driverId, 'Booking cancelled by the station', `${VF.station(b.stationId).name} cancelled ${b.code}. No fee. Tap "Book on my route" for another slot.`);
+        VF.audit(me().id, 'booking-cancel', b.code); VF.save(); VF.rerender();
+      }, { undone: `${b.code} restored`, onUndo: () => { if (!b.sim) VF.notify(b.driverId, 'Booking restored', `${VF.station(b.stationId).name} restored ${b.code}. Your slot is held as before.`); } });
     },
     'op-csv': (el) => {
       const rows = VF.state.sessions.filter((x) => (el.dataset.scope === 'station' ? x.stationId === ui.station : mine(x.stationId)));

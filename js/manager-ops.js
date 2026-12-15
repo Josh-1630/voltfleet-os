@@ -215,7 +215,7 @@
   const re = (fn) => (el) => { fn(el); save(); VF.rerender(); };
   const num = (v, a, b) => { const x = +v; return isFinite(x) && x >= a && x <= b ? x : null; };
   Object.assign(VF.ACT, {
-    'o-outage': async (el) => { const d = F().depots.find((x) => x.id === el.dataset.id); if (!await C.confirm({ title: `Simulate a grid outage at ${d.name}?`, icon: 'zap', confirmLabel: 'Start outage', body: 'For the next 90 minutes the depot runs on backup power. Smart charging re-plans around it and the manager is alerted by SMS and WhatsApp.' })) return; O.forceOutage(d.id, 90); save(); VF.toast('Outage started'); VF.rerender(); },
+    'o-outage': (el) => { const d = F().depots.find((x) => x.id === el.dataset.id); if (!d) return; VF.undoable(`Outage simulation started at ${d.name} (90 min on backup power)`, () => { O.forceOutage(d.id, 90); save(); VF.rerender(); }, { undone: 'Outage simulation cancelled' }); },
     'o-restore': re((el) => { O.restore(el.dataset.id); VF.toast('Power restored'); }),
     'o-dr-sel': (el) => { ui.drSel = el.dataset.id; VF.rerender(); },
     'o-sc-send': re((el) => { const r = O.scorecards().find((x) => x.d.id === el.dataset.id); if (!r) return; O.send('scorecard', { score: r.eco, change: `${r.change >= 0 ? '+' : ''}${r.change}`, tip: r.tip.split(';')[0].split('.')[0] + '.' }, 'driver', r.d.id); VF.toast(`Scorecard sent to ${r.d.name}`); }),

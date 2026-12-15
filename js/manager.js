@@ -399,34 +399,51 @@
       return { st, comp, match: speedOk, free: speedOk.filter((c) => c.status === 'Available'), km: VF.shortestPath(fromNode, st.node).km };
     }).filter((x) => x.match.length && (!ui.stAvail || x.free.length)).sort((a, b) => a.km - b.km);
   }
+  // Plain words first: how fast, how many free, from what price. Connector types are one tap away for those who need them.
+  const speedName = (kw) => (kw >= 100 ? 'Ultra-fast' : kw >= 50 ? 'Fast' : 'Standard');
+  function stationFacts(x) {
+    const now = VF.now(); const maxKw = Math.max(0, ...x.match.map((c) => c.kw));
+    const from = Math.min(...x.match.map((c) => VF.priceAt(x.st.operatorId, now, c.type)));
+    return { maxKw, from, speed: speedName(maxKw) };
+  }
+  const stationButtons = (st) => `<div class="row"><a class="btn small" href="https://www.google.com/maps/dir/?api=1&destination=${VF.PLACES[st.node].lat},${VF.PLACES[st.node].lon}" target="_blank" rel="noopener">${icon('navigation')}Directions</a><button class="btn small primary" data-act="m-send-here" data-id="${st.id}">${icon('car-front')}Send a vehicle</button></div>`;
+  const away = (km) => (km < 0.1 ? 'right here' : `${fmt.km(km)} away`);
   function stationCard(x) {
-    const st = x.st; const op = VF.operator(st.operatorId); const now = VF.now();
+    const st = x.st; const op = VF.operator(st.operatorId); const f = stationFacts(x);
     return `<article class="st-item${ui.stSel === st.id ? ' sel' : ''}">
-      <div class="st-item-head"><div><h3>${esc(st.name)}</h3><p class="small muted">${esc(op.name)} · ${esc(VF.PLACES[st.node].name)} · ${fmt.km(x.km)} away</p></div>${x.free.length ? C.badge('available', `${x.free.length} free`) : C.badge('charging', 'All busy')}</div>
-      <div class="conn-chips">${st.connectors.map((c) => `<span class="cchip ${c.status === 'Available' ? 'free' : c.status === 'Faulted' || c.status === 'Unavailable' ? 'down' : 'busy'}" title="${esc(c.label)} · ${esc(c.status)}">${esc(c.type)} · ${c.kw} kW</span>`).join('')}</div>
-      <div class="st-item-foot"><span class="small muted">${icon('coins')} AC ${money(VF.priceAt(st.operatorId, now, 'Type 2'))} · DC ${money(VF.priceAt(st.operatorId, now, 'CCS2'))} per kWh now</span>
-        <div class="row"><a class="btn small" href="https://www.google.com/maps/dir/?api=1&destination=${VF.PLACES[st.node].lat},${VF.PLACES[st.node].lon}" target="_blank" rel="noopener">${icon('navigation')}Directions</a><button class="btn small primary" data-act="m-send-here" data-id="${st.id}">${icon('car-front')}Send a vehicle</button></div></div>
+      <div class="st-item-head"><div><h3>${esc(st.name)}</h3><p class="small muted">${esc(VF.PLACES[st.node].name)} · ${away(x.km)} · ${esc(op.name)}</p></div>${x.free.length ? C.badge('available', `${x.free.length} free`) : C.badge('charging', 'All busy')}</div>
+      <p class="st-facts">${icon('zap')}<span><strong>${f.speed}</strong> · up to ${f.maxKw} kW · ${x.match.length} charger${x.match.length === 1 ? '' : 's'} fit your fleet</span></p>
+      <details class="st-conns"><summary>Connectors</summary><div class="conn-chips">${st.connectors.map((c) => `<span class="cchip ${c.status === 'Available' ? 'free' : c.status === 'Faulted' || c.status === 'Unavailable' ? 'down' : 'busy'}" title="${esc(c.label)} · ${esc(c.status)}">${esc(c.type)} · ${c.kw} kW</span>`).join('')}</div></details>
+      <div class="st-item-foot"><span class="st-price">${icon('coins')}<span>From <strong>${money(f.from)}</strong> per kWh</span></span>${stationButtons(st)}</div>
     </article>`;
+  }
+  // The nearest station with a free charger that fits, ready to use.
+  function bestPick(rows) {
+    const x = rows.find((r) => r.free.length); if (!x) return '';
+    const st = x.st; const f = stationFacts(x);
+    return `<section class="card st-best" aria-label="Best pick right now"><div class="st-best-main"><span class="eyebrow">${icon('sparkles')}Best pick right now</span>
+        <h2>${esc(st.name)}</h2>
+        <p>${x.free.length} charger${x.free.length === 1 ? '' : 's'} free · ${f.speed.toLowerCase()}, up to ${f.maxKw} kW · ${away(x.km)} · from ${money(f.from)} per kWh</p></div>
+      ${stationButtons(st)}</section>`;
   }
   function pageStations() {
     const rows = stationRows(); const ports = fleetPorts();
     const fromOpts = [['me', 'My location']].concat(F().depots.map((d) => [d.id, d.name]), F().vehicles.filter((v) => v.status !== 'offline').map((v) => [v.id, v.name]));
-    const nFilters = (ui.stConn !== 'all') + (ui.stSpeed !== 'all') + (ui.stAvail ? 1 : 0);
-    // On phones the filters fold behind one button so the stations (or the map) come first.
+    const nFilters = (ui.stConn !== 'all') + (ui.stSpeed !== 'all');
+    // Two everyday choices stay in view (free now, near where); connector and speed fold behind "Filters".
     return `<div class="toolbar st-toolbar">
         ${C.seg([['list', 'List', 'list'], ['map', 'Map', 'map']], ui.stView, 'm-stview')}
+        <label class="check chip-check"><input type="checkbox" id="m-stavail" data-chg="m-stavail" ${ui.stAvail ? 'checked' : ''}>Free now</label>
+        <label class="inline-field st-near">${icon('navigation')}<span class="small muted">Near</span>${C.select('stfrom', fromOpts, ui.stFrom, 'data-chg="m-stfrom"')}</label>
         <button type="button" class="btn st-filter-btn" data-act="m-stfilters" aria-expanded="${ui.stFiltersOpen ? 'true' : 'false'}" aria-controls="st-filters">${icon('filter')}Filters${nFilters ? ` <span class="badge accent">${nFilters}</span>` : ''}</button>
         <div class="st-filters${ui.stFiltersOpen ? ' open' : ''}" id="st-filters">
         <label class="inline-field">${icon('plug-zap')}<span class="sr-only">Connector</span>${C.select('stconn', [['all', 'All connectors']].concat(ports.map((p) => [p, p])), ui.stConn, 'data-chg="m-stconn"')}</label>
-        ${C.seg([['all', 'Any speed'], ['ac', 'AC'], ['dc', 'DC 50+ kW'], ['ultra', '100+ kW']], ui.stSpeed, 'm-stspeed')}
-        <label class="check"><input type="checkbox" id="m-stavail" data-chg="m-stavail" ${ui.stAvail ? 'checked' : ''}>Available now</label>
-        <label class="inline-field toolbar-end">${icon('navigation')}<span class="small muted">Distance from</span>${C.select('stfrom', fromOpts, ui.stFrom, 'data-chg="m-stfrom"')}</label>
+        ${C.seg([['all', 'Any speed'], ['ac', 'Standard (AC)'], ['dc', 'Fast (50+ kW)'], ['ultra', 'Ultra-fast (100+ kW)']], ui.stSpeed, 'm-stspeed')}
         </div>
       </div>
       ${ui.stFrom === 'me' && VF.ux && VF.ux.here ? `<p class="small muted">${icon('locate-fixed')} Distances from your location. It stays on this device and isn’t saved or shared.</p>` : ''}
-      <p class="small muted">${rows.length} of ${VF.state.stations.length} stations have connectors that fit your fleet (${esc(ports.join(', '))}).</p>
       ${!rows.length ? C.card({}, C.empty({ icon: 'map-pin', title: 'No stations match', text: 'Loosen the filters to see more stations.', action: `<button class="btn" data-act="m-stclear">Reset filters</button>` }))
-        : ui.stView === 'list' ? `<div class="st-list">${rows.map(stationCard).join('')}</div>`
+        : ui.stView === 'list' ? `${bestPick(rows)}<p class="small muted st-count">${rows.length} of ${VF.state.stations.length} stations have chargers that fit your fleet, nearest first.</p><div class="st-list">${rows.map(stationCard).join('')}</div>`
           : `<div class="dash">${C.card({ cls: 'span-8', title: 'Map', action: mapLegend() }, `<div class="map-wrap">${VF.mgr.fleetMap('m-st-map', { stationAct: 'm-stsel' })}</div>${VF.mgr.mapNote()}`)}<div class="span-4 stack">${ui.stSel && rows.find((x) => x.st.id === ui.stSel) ? stationCard(rows.find((x) => x.st.id === ui.stSel)) : C.card({}, C.empty({ icon: 'map-pin', title: 'Select a station', text: 'Tap a station on the map to see connectors, prices and availability.' }))}</div></div>`}`;
   }
 
@@ -565,21 +582,18 @@
     'm-start-session': () => openStartSession(),
     'm-charge-vehicle': (el) => openStartSession(el.dataset.id),
     'm-send-here': (el) => openStartSession(null, el.dataset.id),
-    'm-stop-charge': async (el) => {
-      const v = VF.fleetVehicle(el.dataset.id);
-      if (!await C.confirm({ title: `Stop charging ${v.name}?`, body: `It stays at ${Math.round(v.soc)}%. You're billed for the energy delivered so far.`, confirmLabel: 'Stop charging', danger: true })) return;
-      if (VF.fleet.stopCharging(v.id)) { VF.save(); VF.toast(`Charging stopped for ${v.name}`); VF.rerender(); }
+    'm-stop-charge': (el) => {
+      const v = VF.fleetVehicle(el.dataset.id); if (!v) return;
+      VF.undoable(`Charging stopped for ${v.name} at ${Math.round(v.soc)}%`, () => { if (!VF.fleet.stopCharging(v.id)) return false; VF.save(); VF.rerender(); }, { undone: `${v.name} is charging again` });
     },
-    'm-maint-on': async (el) => {
-      const v = VF.fleetVehicle(el.dataset.id);
-      if (!await C.confirm({ title: `Send ${v.name} to the workshop?`, body: 'It is taken off jobs and any charging stops until you return it to service.', confirmLabel: 'Send to workshop' })) return;
-      VF.fleet.setMaintenance(v.id, true, 'Workshop visit'); VF.save(); VF.toast(`${v.name} is in maintenance`); VF.rerender();
+    'm-maint-on': (el) => {
+      const v = VF.fleetVehicle(el.dataset.id); if (!v) return;
+      VF.undoable(`${v.name} is in the workshop, off jobs`, () => { VF.fleet.setMaintenance(v.id, true, 'Workshop visit'); VF.save(); VF.rerender(); }, { undone: `${v.name} is back in service` });
     },
     'm-maint-off': (el) => { VF.fleet.setMaintenance(el.dataset.id, false); VF.save(); VF.toast('Back in service'); VF.rerender(); },
-    'm-remove-vehicle': async (el) => {
-      const v = VF.fleetVehicle(el.dataset.id);
-      if (!await C.confirm({ title: `Remove ${v.name}?`, body: 'This can’t be undone. Charging stops, the driver is unassigned and the vehicle disappears from dashboards. Past records stay in reports.', confirmLabel: 'Remove vehicle', danger: true })) return;
-      VF.fleet.removeVehicle(v.id); VF.save(); VF.toast(`${v.name} removed`); location.hash = 'm-vehicles';
+    'm-remove-vehicle': (el) => {
+      const v = VF.fleetVehicle(el.dataset.id); if (!v) return;
+      VF.undoable(`${v.name} removed`, () => { VF.fleet.removeVehicle(v.id); VF.save(); if (location.hash !== '#m-vehicles') location.hash = 'm-vehicles'; else VF.rerender(); }, { undone: `${v.name} is back` });
     },
     'm-add-maint': (el) => {
       const v = VF.fleetVehicle(el.dataset.id);

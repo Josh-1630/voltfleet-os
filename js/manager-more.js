@@ -404,11 +404,10 @@
         if (d.vehicle) VF.fleet.assign(d.vehicle, dr.id);
         VF.save(); VF.toast(`${dr.name} added`); VF.rerender(); return null;
       } }),
-    'm-del-driver': async (el) => {
+    'm-del-driver': (el) => {
       const d = VF.fleetDriver(el.dataset.id); if (!d) return;
       const v = d.vehicleId && VF.fleetVehicle(d.vehicleId);
-      if (!await C.confirm({ title: `Remove ${d.name}?`, body: `${v ? `${v.name} becomes unassigned. ` : ''}Their journeys stay in reports under their name until you delete those records.`, confirmLabel: 'Remove driver', danger: true })) return;
-      VF.fleet.removeDriver(d.id); VF.save(); VF.toast(`${d.name} removed`); VF.rerender();
+      VF.undoable(`${d.name} removed${v ? ` · ${v.name} unassigned` : ''}`, () => { VF.fleet.removeDriver(d.id); VF.save(); VF.rerender(); }, { undone: `${d.name} is back` });
     },
     'm-en-days': reroute((el) => { ui.enDays = +el.dataset.k; }),
     'm-rep-days': reroute((el) => { ui.repDays = +el.dataset.k; }),
@@ -417,26 +416,23 @@
     'm-n-filter': reroute((el) => { ui.nFilter = el.dataset.k; }),
     'm-n-read': (el) => { app.markRead(el.dataset.id); VF.rerender(); },
     'm-n-readall': () => { app.markRead(null); VF.toast('All notifications marked as read'); VF.rerender(); },
-    'm-n-del': async (el) => {
-      if (!await C.confirm({ title: 'Delete this notification?', confirmLabel: 'Delete', danger: true, icon: 'trash-2' })) return;
-      F().notices = F().notices.filter((n) => n.id !== el.dataset.id); VF.save(); VF.rerender();
+    'm-n-del': (el) => {
+      VF.undoable('Notification deleted', () => { F().notices = F().notices.filter((n) => n.id !== el.dataset.id); VF.save(); VF.rerender(); });
     },
-    'm-n-clear': async () => {
-      const n = F().notices.filter((x) => x.read).length;
-      if (!await C.confirm({ title: `Delete ${n} read notification${n === 1 ? '' : 's'}?`, body: 'Unread notifications are kept.', confirmLabel: 'Delete', danger: true, icon: 'trash-2' })) return;
-      F().notices = F().notices.filter((x) => !x.read); VF.save(); VF.toast('Read notifications cleared'); VF.rerender();
+    'm-n-clear': () => {
+      const n = F().notices.filter((x) => x.read).length; if (!n) { VF.toast('No read notifications to clear'); return; }
+      VF.undoable(`${n} read notification${n === 1 ? '' : 's'} cleared`, () => { F().notices = F().notices.filter((x) => !x.read); VF.save(); VF.rerender(); });
     },
     'm-settab': reroute((el) => { ui.setTab = el.dataset.k; if (el.dataset.k === 'integrations' && VF.real.server == null) VF.real.checkServer().then(() => VF.rerender()); }),
     'm-theme': reroute((el) => { VF.theme.set(el.dataset.k); }),
     'm-add-depot': () => C.modal({ title: 'Add depot', submitLabel: 'Add depot', body: `<div class="form-grid-2">${C.field('Depot name', C.input('name', '', 'required maxlength="40"'))}${C.field('Area', C.select('node', placeOpts(), 'tema'))}</div>`,
       onSubmit(d) { if (d.name.trim().length < 3) return 'Give the depot a name.'; F().depots.push({ id: 'dp' + (F().seq++) + Math.floor(Math.random() * 90 + 10), name: d.name.trim(), node: d.node }); VF.save(); VF.toast('Depot added'); VF.rerender(); return null; } }),
-    'm-del-depot': async (el) => {
+    'm-del-depot': (el) => {
       const d = F().depots.find((x) => x.id === el.dataset.id); if (!d) return;
       const n = F().vehicles.filter((v) => v.depot === d.id).length;
-      if (n) { await C.confirm({ title: `${d.name} still has ${n} vehicle${n === 1 ? '' : 's'}`, body: 'Move them to another depot from each vehicle’s Registration tab first.', confirmLabel: 'OK', cancelLabel: 'Close', icon: 'info' }); return; }
+      if (n) { VF.toast(`${d.name} still has ${n} vehicle${n === 1 ? '' : 's'}. Move them to another depot first (each vehicle’s Registration tab).`); return; }
       if (F().depots.length < 2) { VF.toast('Keep at least one depot'); return; }
-      if (!await C.confirm({ title: `Remove ${d.name}?`, confirmLabel: 'Remove depot', danger: true })) return;
-      F().depots = F().depots.filter((x) => x.id !== d.id); VF.save(); VF.toast('Depot removed'); VF.rerender();
+      VF.undoable(`${d.name} removed`, () => { F().depots = F().depots.filter((x) => x.id !== d.id); VF.save(); VF.rerender(); }, { undone: `${d.name} is back` });
     },
     'm-export': () => { VF.downloadText(`greenline-fleet-${iso(VF.now())}.json`, JSON.stringify({ exported: new Date().toISOString(), org: F().org, depots: F().depots, vehicles: F().vehicles.map(({ trip, ...v }) => v), drivers: F().drivers, trips: F().trips, notices: F().notices }, null, 2), 'application/json'); },
     'm-reset-fleet': async () => {

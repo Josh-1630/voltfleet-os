@@ -391,7 +391,7 @@
       if (!opt) { VF.toast('That slot was just taken. Pick another one.'); VF.rerender(); return; }
       doBook(opt, 'manual'); ui.sheet = null; VF.rerender();
     },
-    'd-cancel': (el) => { const { u } = ctx(); VF.cancelBooking(el.dataset.id, u.id, 'Cancelled by driver'); VF.save(); VF.toast('Booking cancelled. The slot is free for others.'); VF.rerender(); },
+    'd-cancel': (el) => { const { u } = ctx(); VF.undoable('Booking cancelled. The slot is free for others.', () => { VF.cancelBooking(el.dataset.id, u.id, 'Cancelled by driver'); VF.save(); VF.rerender(); }, { undone: 'Booking restored, your slot is held' }); },
     'd-stop': () => {
       const { d } = ctx(); const b = VF.activeBooking(d.id); if (!b) return;
       const st = VF.station(b.stationId); const c = VF.connector(b.connectorId);

@@ -17,12 +17,12 @@ const ok = (c, m) => console.log((c ? 'PASS ' : 'FAIL ') + m);
   let { ctx, p } = await open({ viewport: { width: 1440, height: 1000 } });
   for (const pg of ['m-tower', 'm-drivers', 'm-electrify', 'm-finance', 'm-alerts', 'm-smart', 'm-routes']) {
     await go(p, pg); const h1 = (await p.textContent('h1').catch(() => '')).trim();
-    ok((await p.$$('.stat-card')).length >= 4, `${pg}: renders (${h1})`);
+    ok((await p.$$('.stat-card')).length >= (pg === 'm-smart' ? 3 : 4), `${pg}: renders (${h1})`);
     await p.screenshot({ path: `${out}/v3-${pg}.png`, fullPage: true });
   }
   // Outage flow
   await go(p, 'm-tower');
-  await p.click('[data-act="o-outage"][data-id="dp2"]'); await p.waitForTimeout(300); await p.click('#dlg-ok'); await p.waitForTimeout(1200);
+  await p.click('[data-act="o-outage"][data-id="dp2"]'); await p.waitForTimeout(1500);
   const o = await p.evaluate(() => ({ down: !VF.state.fleet.ops.grid.dp2.up, ex: VF.ops.exceptions().some((x) => /outage/i.test(x.title)), ob: VF.state.fleet.ops.outbox.filter((m) => m.type === 'outage').length, plan: VF.intel.plan().depots.find((d) => d.depotId === 'dp2').slots.filter((s) => s.down).length }));
   ok(o.down && o.ex && o.ob >= 1 && o.plan > 0, `outage: depot down, exception, ${o.ob} messages, ${o.plan} plan hours on backup`);
   await p.screenshot({ path: `${out}/v3-tower-outage.png` });
@@ -31,7 +31,7 @@ const ok = (c, m) => console.log((c ? 'PASS ' : 'FAIL ') + m);
   const restored = await p.waitForFunction(() => VF.state.fleet.ops.grid.dp2.up, null, { timeout: 5000 }).then(() => true, () => false);
   ok(restored, 'restore power');
   // Hourly pricing
-  await go(p, 'm-smart'); await p.click('[data-act="i-tmode"][data-k="hourly"]'); await p.waitForTimeout(800);
+  await p.evaluate(() => { VF.mgr.ui.iDetails = true; }); await go(p, 'm-smart'); await p.click('[data-act="i-tmode"][data-k="hourly"]'); await p.waitForTimeout(800);
   const hp = await p.evaluate(() => { const s = VF.intel.plan().depots[0].slots.map((x) => x.price); return { n: new Set(s).size, pct: VF.intel.plan().savingsPct }; });
   ok(hp.n > 6, `hourly prices vary (${hp.n} distinct) · savings ${hp.pct.toFixed(1)}%`);
   await p.click('[data-act="i-tmode"][data-k="tou"]'); await p.waitForTimeout(500);

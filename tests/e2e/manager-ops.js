@@ -25,6 +25,7 @@ const ok = (c, m) => console.log((c ? 'PASS ' : 'FAIL ') + m);
   ok(eng.peak <= eng.peakBase + 0.01, 'smart plan peak <= baseline');
   ok(eng.flagged > 0 && eng.flagged < 30, `health flags (${eng.flagged})`);
   ok(eng.routes > 0 && eng.km <= eng.bkm, `routes optimised (${eng.km.toFixed(0)} vs ${eng.bkm.toFixed(0)})`);
+  await p.evaluate(() => { VF.mgr.ui.iDetails = true; }); // Smart Charging's planner charts sit under “Show details”
   for (const pg of ['m-smart', 'm-health', 'm-routes', 'm-v2g', 'm-impact']) {
     await go(p, pg);
     const h1 = await p.textContent('.view h1, .topbar h1, h1').catch(() => '');
@@ -36,7 +37,7 @@ const ok = (c, m) => console.log((c ? 'PASS ' : 'FAIL ') + m);
   await go(p, 'm-smart');
   await p.click('[data-act="i-strategy"][data-k="green"]'); await p.waitForTimeout(400);
   ok(await p.evaluate(() => VF.state.fleet.intel.strategy === 'green'), 'strategy switch');
-  await p.click('[data-act="i-apply"]'); await p.waitForTimeout(300); await p.click('#dlg-ok'); await p.waitForTimeout(500);
+  await p.click('[data-act="i-apply"]'); await p.waitForTimeout(500); // no confirm: it applies at once, with Undo
   ok(await p.evaluate(() => !!VF.state.fleet.intel.applied), 'apply plan');
   await go(p, 'm-health');
   const hasBook = await p.$('[data-act="i-book"]');
@@ -53,7 +54,7 @@ const ok = (c, m) => console.log((c ? 'PASS ' : 'FAIL ') + m);
   if (disp) { await disp.click(); await p.waitForTimeout(300); await p.click('#dlg-ok'); await p.waitForTimeout(600); }
   ok(await p.evaluate(() => !!VF.state.fleet.intel.routesDispatched), 'dispatch/approve routes');
   await go(p, 'm-v2g');
-  await p.click('[data-act="i-event"]'); await p.waitForTimeout(300); await p.click('#dlg-ok'); await p.waitForTimeout(2500);
+  await p.click('[data-act="i-event"]'); await p.waitForTimeout(2800);
   const ev = await p.evaluate(() => ({ e: VF.state.fleet.intel.event, live: !!document.querySelector('.v2g-live.on') }));
   ok(ev.live && ev.e.kwh >= 0, `grid event live (kWh ${ev.e && ev.e.kwh && ev.e.kwh.toFixed(2)})`);
   await p.screenshot({ path: `${out}/i-v2g-event.png` });

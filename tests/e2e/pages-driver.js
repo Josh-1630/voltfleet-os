@@ -23,12 +23,16 @@ const ok = (c, m) => console.log((c ? 'PASS ' : 'FAIL ') + m);
   ok((await p.textContent('#crumbs')).includes('My Vehicles'), 'breadcrumb shows parent');
   // remove vehicle with confirm cancel then confirm
   await p.click('[data-act="m-vtab"][data-k="registration"]'); await p.waitForTimeout(200);
-  await p.click('[data-act="m-remove-vehicle"]'); await p.waitForTimeout(200);
-  ok(await p.isVisible('.dialog[role=alertdialog]'), 'confirm dialog shown');
-  await p.keyboard.press('Escape'); await p.waitForTimeout(200);
-  ok(await p.evaluate(() => VF.state.fleet.vehicles.length === 17), 'cancel keeps vehicle');
-  await p.click('[data-act="m-remove-vehicle"]'); await p.click('#dlg-ok'); await p.waitForTimeout(400);
-  ok(await p.evaluate(() => VF.state.fleet.vehicles.length === 16 && location.hash === '#m-vehicles'), 'remove confirmed');
+  await p.click('[data-act="m-remove-vehicle"]'); await p.waitForTimeout(400);
+  ok(!(await p.isVisible('.dialog[role=alertdialog]')), 'remove: no confirm pop-up');
+  ok(await p.evaluate(() => VF.state.fleet.vehicles.length === 16 && location.hash === '#m-vehicles'), 'remove happens at once');
+  await p.click('.toast .toast-act'); await p.waitForTimeout(400);
+  ok(await p.evaluate(() => VF.state.fleet.vehicles.length === 17), 'Undo brings the vehicle back');
+  await p.evaluate(() => { location.hash = '#m-vehicles'; }); await p.waitForTimeout(400);
+  await p.evaluate(() => { const v = VF.state.fleet.vehicles.find((x) => x.plate === 'GR 4321-25'); VF.mgr.ui.vehicle = v.id; location.hash = '#m-vehicle'; }); await p.waitForTimeout(500);
+  await p.click('[data-act="m-vtab"][data-k="registration"]'); await p.waitForTimeout(200);
+  await p.click('[data-act="m-remove-vehicle"]'); await p.waitForTimeout(400);
+  ok(await p.evaluate(() => VF.state.fleet.vehicles.length === 16 && location.hash === '#m-vehicles'), 'remove again sticks');
   // vehicles search + table view
   await p.fill('#m-vq', 'van'); await p.waitForTimeout(300);
   ok((await p.$$('.vcard')).length === 5, 'search filters to 5 vans');
@@ -62,7 +66,7 @@ const ok = (c, m) => console.log((c ? 'PASS ' : 'FAIL ') + m);
   await p.fill('#f-license', 'DVLA-123456'); await p.click('#dlg-form button[type=submit]'); await p.waitForTimeout(300);
   ok(await p.evaluate(() => VF.state.fleet.drivers.some((d) => d.name === 'Test Driver')), 'driver added');
   await p.fill('#m-drvq', 'Test Driver'); await p.waitForTimeout(300);
-  await p.click('[data-act="m-del-driver"]'); await p.click('#dlg-ok'); await p.waitForTimeout(300);
+  await p.click('[data-act="m-del-driver"]'); await p.waitForTimeout(300);
   ok(await p.evaluate(() => !VF.state.fleet.drivers.some((d) => d.name === 'Test Driver')), 'driver removed');
   // reports download
   await p.evaluate(() => { location.hash = 'm-reports'; }); await p.waitForTimeout(400);

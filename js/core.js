@@ -971,10 +971,57 @@ window.VF = (function () {
     const t = Date.now(); if (t - lastOops < 8000) return; lastOops = t;
     try { VF.toast('Something went wrong. Your last change may not have been saved, so check it and try again.'); } catch (e) { /* no UI yet */ }
   });
-  VF.toast = (msg) => {
-    const t = document.createElement('div'); t.className = 'toast'; t.textContent = msg;
-    $('#toasts').appendChild(t); setTimeout(() => t.remove(), 4000);
+  // o.action: { label, run } adds a button (e.g. Undo); o.ms: how long the toast stays.
+  VF.toast = (msg, o) => {
+    o = o || {};
+    const t = document.createElement('div'); t.className = 'toast'; const m = document.createElement('span'); m.textContent = msg; t.appendChild(m);
+    if (o.action) {
+      t.classList.add('has-act');
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'toast-act'; b.textContent = o.action.label;
+      b.addEventListener('click', () => { t.remove(); o.action.run(); }); t.appendChild(b);
+    }
+    $('#toasts').appendChild(t); setTimeout(() => t.remove(), o.ms || 4000);
+    return t;
   };
+
+  // ---------------------------------------------------------------- undo instead of "Are you sure?"
+  // The change happens at once and a toast offers Undo for a few seconds (or Ctrl/Cmd+Z). Undo reverses exactly what
+  // the change did, as a patch, so anything else that happened meanwhile (live charging, other people's edits) stays.
+  // Log entries (audit trail, notices) are kept, and the undo itself is logged. Changes that reach the outside world
+  // (real chargers and cars, payments, messages to drivers) still ask first: those can't be taken back.
+  let undoSlot = null;
+  const UNDO_MS = 8000;
+  VF.undoable = (msg, run, o) => {
+    o = o || {};
+    const P = VF.syncPatch; const clone = (x) => JSON.parse(JSON.stringify(x));
+    const before = P ? clone(VF.state) : null;
+    if (run() === false) return false;
+    if (!P) { VF.toast(msg); return true; }
+    const after = clone(VF.state);
+    const fwd = P.diff(before, after);
+    const logs = new Set(fwd.filter((x) => x.o === 'pre' || x.o === 'app').map((x) => JSON.stringify(x.p)));
+    const back = P.diff(after, before).filter((x) => !logs.has(JSON.stringify(x.p)) && !(x.p.length === 1 && x.p[0] === 'seq'));
+    if (!back.length) { VF.toast(msg); return true; }
+    if (undoSlot && undoSlot.toast) undoSlot.toast.remove();
+    const slot = { back, what: o.what || msg, onUndo: o.onUndo, done: false };
+    slot.run = () => {
+      if (slot.done || undoSlot !== slot) return; slot.done = true; undoSlot = null; if (slot.toast) slot.toast.remove();
+      P.apply(VF.state, slot.back);
+      if (VF.intel && VF.intel.invalidate) VF.intel.invalidate();
+      VF.audit(VF.session ? VF.session.userId : null, 'undo', slot.what);
+      if (slot.onUndo) slot.onUndo();
+      VF.save(); if (VF.rerender) VF.rerender(); VF.toast(o.undone || 'Undone');
+    };
+    slot.toast = VF.toast(msg, { action: { label: 'Undo', run: slot.run }, ms: UNDO_MS });
+    undoSlot = slot; setTimeout(() => { if (undoSlot === slot) undoSlot = null; }, UNDO_MS);
+    return true;
+  };
+  VF.undoLast = () => { if (!undoSlot) return false; undoSlot.run(); return true; };
+  document.addEventListener('keydown', (e) => {
+    if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || (e.key !== 'z' && e.key !== 'Z')) return;
+    const a = document.activeElement; if (a && (/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) || a.isContentEditable)) return; // text fields keep their own undo
+    if (VF.undoLast()) e.preventDefault();
+  });
   VF.copyText = async (text, label) => {
     try { await navigator.clipboard.writeText(text); VF.toast(`${label} copied`); return; } catch (e) { /* fall back */ }
     const ta = document.createElement('textarea'); ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';

@@ -59,14 +59,54 @@
     }).join('');
     return `<div class="sq">${head}${rows || C.empty({ icon: 'battery-charging', title: 'No vehicle at this depot' })}</div>`;
   }
+  // Smart Charging, simple first: one sentence on tonight's plan, one choice (what matters most), one button, and the
+  // charging order in plain words. The full planner (load chart, tariffs, depot equipment) sits under "Show details".
+  const GOALS = [['cost', 'Lowest cost', 'coins', 'Charge when power is cheapest'], ['green', 'Greenest', 'leaf', 'Use solar and cleaner hours first'], ['ready', 'Ready soonest', 'timer', 'Full batteries as early as possible']];
+  function chargeWindow(it, p) {
+    const on = []; it.kw.forEach((kw, i) => { if (kw > 0.05 && p.slots0[i] != null) on.push(i); });
+    return on.length ? [Math.max(p.slots0[on[0]], it.arr), Math.min(p.slots0[on[on.length - 1]] + HOUR, it.dep)] : null;
+  }
   function pageSmart() {
     const cfg = I.cfg(); const p = I.plan(); const s = smartSummary(p); const ap = cfg.applied;
-    const depSeg = [['all', 'All depots']].concat(F().depots.map((d) => [d.id, d.name.split(',')[0]]));
     const applied = ap && VF.now() - ap.at < 14 * HOUR;
+    const n = s.items.length; const short = n - s.ready;
+    const order = s.items.slice().sort((a, b) => a.slack - b.slack || a.dep - b.dep);
+    const shown = ui.iAll ? order : order.slice(0, 5);
+    const depName = ui.iDepot !== 'all' ? (F().depots.find((d) => d.id === ui.iDepot) || {}).name : '';
+    const co2Less = s.co2Base - s.co2;
+    const row = (it, k) => { const w = chargeWindow(it, p); return `<div class="sco-row" data-act="m-open-vehicle" data-id="${it.v.id}" role="button" tabindex="0">
+        <span class="sq-rank">${k + 1}</span>
+        <span class="sco-name"><strong>${esc(it.v.name)}</strong><small class="muted">${w ? `Charges ${t(w[0])}–${t(w[1])}` : 'No charge needed'} · leaves ${t(it.dep)}</small></span>
+        <span class="sco-batt num">${Math.round(it.arrSoc)}% → <strong>${Math.round(it.endSoc)}%</strong></span>
+        ${it.ready ? VF.pill('ok', 'Ready') : VF.pill('warn', 'Short')}</div>`; };
     return `<div class="aurora" aria-hidden="true"><i></i><i></i><i></i></div>
-      <div class="toolbar">${C.seg([['cost', 'Lowest cost', 'coins'], ['green', 'Greenest', 'leaf'], ['ready', 'Fastest ready', 'timer']], cfg.strategy, 'i-strategy')}${C.seg(depSeg, ui.iDepot, 'i-depot')}
+      ${VF.ops ? F().depots.filter((d) => !VF.ops.cfg().grid[d.id].up).map((d) => C.banner('bad', 'zap', `<strong>Power cut at ${esc(d.name)}</strong> until about ${t(VF.ops.cfg().grid[d.id].until)}. Vehicles leaving first charge from the depot battery${I.cfg().depots[d.id].gensetKw ? ' and generator' : ''}.`)).join('') : ''}
+      <section class="card sc-hero">
+        <div class="sc-main">
+          <span class="eyebrow">Tonight’s charging plan${depName ? ` · ${esc(depName)}` : ''}</span>
+          <h2>${n ? (short ? `${s.ready} of ${n} vehicles ready on time` : `All ${n} vehicles ready on time`) : 'No vehicles to charge'}</h2>
+          <p>About <strong>${money(s.cost, 0)}</strong> for the next 24 hours${s.savings > 1 ? `, <strong>${money(s.savings, 0)} less</strong> than plugging everything in at once` : ''}.</p>
+          <div class="sc-cta">${applied
+            ? `${VF.pill('ok', `Plan is on since ${t(ap.at)}`)}<button class="btn small" data-act="i-unapply">Turn off</button>`
+            : `<button class="btn primary" data-act="i-apply">${icon('check')}Turn on plan</button><span class="small muted">Drivers just plug in. VoltFleet sets each charger’s power.</span>`}</div>
+        </div>
+        <div class="sc-goals" role="group" aria-label="What matters most tonight?"><span class="stat-label">What matters most?</span>
+          ${GOALS.map(([k, l, ic, d]) => `<button type="button" class="sc-goal" data-act="i-strategy" data-k="${k}" aria-pressed="${cfg.strategy === k}">${icon(ic)}<span><strong>${l}</strong><small>${d}</small></span></button>`).join('')}</div>
+      </section>
+      ${short ? C.banner('warn', 'battery-warning', `<strong>${short} vehicle${short === 1 ? '' : 's'} won’t reach the target before leaving.</strong> Try “Ready soonest”, or open the vehicle to change its departure or target.`) : ''}
+      <section class="stat-grid sc-tiles">
+        ${C.stat({ icon: 'target', label: 'Ready on time', value: `${s.ready}/${n}`, hint: 'reach their target before they leave', tone: short ? 'warn' : '' })}
+        ${C.stat({ icon: 'coins', label: 'You save', value: money(Math.max(0, s.savings), 0), hint: `tonight · about ${money(Math.max(0, s.savings) * 30, 0)} a month`, tone: 'lime' })}
+        ${co2Less >= 1 ? C.stat({ icon: 'leaf', label: 'Cleaner', value: fmt.n(co2Less), unit: 'kg', hint: 'less CO₂ than plugging in at once' }) : C.stat({ icon: 'gauge', label: 'Peak power', value: fmt.n(s.peak), unit: 'kW', hint: `instead of ${fmt.kw(s.peakBase)}` })}
+      </section>
+      ${C.card({ cls: 'flush', title: 'Charging order', sub: 'Who charges first and when. Tap a vehicle to open it.' }, `<div class="sc-order">${shown.map(row).join('') || C.empty({ icon: 'battery-charging', title: 'No vehicle at this depot' })}</div>${order.length > 5 ? `<button type="button" class="link-btn sc-more" data-act="i-all">${ui.iAll ? 'Show fewer' : `Show all ${order.length}`}</button>` : ''}`)}
+      <button type="button" class="btn sc-details-btn" data-act="i-details" aria-expanded="${!!ui.iDetails}" aria-controls="sc-details">${icon('sliders')}${ui.iDetails ? 'Hide details' : 'Show details'}<span class="small muted">load chart, tariffs, depot equipment</span></button>
+      ${ui.iDetails ? `<div id="sc-details" class="sc-details">${smartDetails(cfg, p, s, applied, ap)}</div>` : ''}`;
+  }
+  function smartDetails(cfg, p, s, applied, ap) {
+    const depSeg = [['all', 'All depots']].concat(F().depots.map((d) => [d.id, d.name.split(',')[0]]));
+    return `<div class="toolbar">${C.seg(depSeg, ui.iDepot, 'i-depot')}
         ${C.seg([['tou', 'ECG time-of-use'], ['hourly', 'Hourly day-ahead']], cfg.tariff.mode, 'i-tmode')}<span class="chip">${icon(I.wx.src === 'open-meteo' ? 'cloud-sun' : 'cloud')}${esc(I.weatherSource())}</span></div>
-      ${VF.ops ? F().depots.filter((d) => !VF.ops.cfg().grid[d.id].up).map((d) => C.banner('bad', 'zap', `<strong>Grid outage at ${esc(d.name)}</strong> until about ${t(VF.ops.cfg().grid[d.id].until)}. The plan runs on the depot battery${I.cfg().depots[d.id].gensetKw ? ' and generator' : ''} for vehicles leaving first.`)).join('') : ''}
       ${applied ? C.banner('ok', 'circle-check', `<strong>Plan running since ${t(ap.at)}.</strong> ${ap.ready}/${ap.total} vehicles on track for departure. Charging power is set per vehicle through OCPP charging profiles (simulated until depot chargers are connected in Real chargers).`) : ''}
       <section class="stat-grid kpi-grid">
         ${C.stat({ icon: 'coins', label: 'Charging cost, next 24 h', value: money(s.cost, 0), hint: `${money(s.base, 0)} with plug-and-charge`, trend: delta(s.cost, s.base, true) })}
@@ -76,7 +116,7 @@
       </section>
       <div class="dash">
         ${C.card({ cls: 'span-12', title: 'Depot load plan', sub: 'Next 24 hours, hourly. Bars: what the depot draws; dashed line: plug-and-charge without a plan', action: C.legend([['EV from grid', 'teal'], ['EV from solar & battery', 'lime'], ['Building load', 'muted'], ['Sold to grid (V2G)', 'warn']]) }, '<div class="chart-slot" data-chart="i-load"></div><div class="band-key"><span class="b0">Off-peak ' + money(cfg.tariff.off) + '/kWh</span><span class="b1">Standard ' + money(cfg.tariff.std) + '</span><span class="b2">Peak ' + money(cfg.tariff.peak) + '</span><span class="risk">Outage risk (darker = likelier)</span>' + (cfg.tariff.mode === 'hourly' ? '<span class="muted">Hourly prices shown in each bar’s tooltip</span>' : '') + '</div>')}
-        ${C.card({ cls: 'span-8 flush', title: 'Smart Queue', sub: 'Priority order: tightest charging window and earliest departure first. Shading shows when each vehicle charges and at which tariff.' }, queueRows(s, p))}
+        ${C.card({ cls: 'span-8 flush', title: 'Charging timeline', sub: 'Tightest charging window and earliest departure first. Shading shows when each vehicle charges and at which tariff.' }, queueRows(s, p))}
         <div class="span-4 stack">
           ${C.card({ title: 'Why this plan', sub: { cost: 'Optimised for lowest cost', green: 'Optimised for lowest carbon', ready: 'Optimised to be ready soonest' }[cfg.strategy] }, whyList(p, s))}
           ${C.card({ title: 'Depot energy assets', action: `<button class="btn small" data-act="i-assets">${icon('sliders')}Edit</button>` }, `<dl class="kv">${s.ds.map((d) => `<dt>${esc((F().depots.find((x) => x.id === d.depotId) || {}).name || d.depotId)}</dt><dd>${fmt.kw(d.dep.gridKw)} supply · ${d.dep.ac}×${d.dep.acKw} kW AC + ${d.dep.dc}×${d.dep.dcKw} kW DC${d.dep.solarKwp ? ` · ${fmt.n(d.dep.solarKwp)} kWp solar` : ''}${d.dep.bessKwh ? ` · ${fmt.n(d.dep.bessKwh)} kWh battery` : ''}</dd>`).join('')}</dl><p class="small muted">Tariff: demand charge ${money(cfg.tariff.demand)} per kW a month. Grid carbon: ${fmt.n(I.carbon(19) * 1000)} g/kWh at peak, ${fmt.n(I.carbon(2) * 1000)} g/kWh off-peak (assumed).</p>`)}
@@ -320,7 +360,7 @@
   // ================================================================ registration
   const NAV = app.nav; const at = NAV.findIndex((n) => n.id === 'm-energy');
   NAV.splice(at, 0,
-    { id: 'm-smart', label: 'Smart Charging', icon: 'battery-charging', title: 'Smart Charging 2.0', group: 'Intelligence' },
+    { id: 'm-smart', label: 'Smart Charging', icon: 'battery-charging', title: 'Smart Charging', group: 'Intelligence' },
     { id: 'm-health', label: 'Predictive Maintenance', icon: 'heart-pulse', title: 'Predictive Maintenance', group: 'Intelligence' },
     { id: 'm-routes', label: 'Route Optimizer', icon: 'brain-circuit', title: 'AI Route Optimizer', group: 'Intelligence' },
     { id: 'm-v2g', label: 'Vehicle-to-Grid', icon: 'arrow-left-right', title: 'Vehicle-to-Grid', group: 'Intelligence' },
@@ -329,7 +369,6 @@
   Object.assign(app.charts, { 'i-load': drawLoad, 'i-solar': drawSolar, 'i-trend': drawTrend, 'i-v2g': drawV2G });
   const baseActions = app.actions;
   app.actions = (page) => {
-    if (page === 'm-smart') return `<button class="btn primary" data-act="i-apply">${icon('check')}<span class="hide-sm">Apply plan</span></button>`;
     if (page === 'm-routes') { const ro = I.optimizeRoutes(); return I.cfg().routesDispatched !== ro.day && ro.routes.length ? `<button class="btn primary" data-act="i-dispatch">${icon('send')}<span class="hide-sm">${ro.today ? 'Dispatch all' : 'Approve'}</span></button>` : ''; }
     if (['m-health', 'm-v2g', 'm-impact'].includes(page)) return '';
     return baseActions(page);
@@ -356,15 +395,18 @@
   const num = (v, a, b) => { const x = +v; return isFinite(x) && x >= a && x <= b ? x : null; };
   Object.assign(VF.ACT, {
     'i-strategy': re((el) => { I.cfg().strategy = el.dataset.k; }),
+    'i-details': (el) => { ui.iDetails = !ui.iDetails; VF.rerender(); if (ui.iDetails) requestAnimationFrame(() => { const d = document.getElementById('sc-details'); if (d && d.scrollIntoView) d.scrollIntoView({ block: 'start', behavior: 'smooth' }); }); },
+    'i-all': () => { ui.iAll = !ui.iAll; VF.rerender(); },
+    'i-unapply': () => { VF.undoable('Plan turned off. Vehicles charge as soon as they plug in.', () => { I.cfg().applied = null; save(); VF.rerender(); }, { undone: 'Plan is back on' }); },
     'i-tmode': re((el) => { I.cfg().tariff.mode = el.dataset.k; }),
     'i-depot': (el) => { ui.iDepot = el.dataset.k; VF.rerender(); },
-    'i-apply': async () => {
-      const p = I.plan(); const ok = await C.confirm({ title: 'Apply tonight’s charging plan?', icon: 'battery-charging', confirmLabel: 'Apply plan',
-        body: `${p.total} vehicles charge in Smart Queue order for about ${money(p.cost, 0)} (${fmt.n(Math.max(0, p.savingsPct))}% less than plug-and-charge). ${p.ready}/${p.total} reach their mission target before departure. Drivers just plug in; power is set per charger.` });
-      if (!ok) return;
-      I.cfg().applied = { at: VF.now(), strategy: p.strategy, cost: p.cost, savings: p.savings, ready: p.ready, total: p.total };
-      VF.fleetNotice('info', 'Smart charging plan applied', `${p.total} vehicles scheduled for ${money(p.cost, 0)}, saving about ${money(Math.max(0, p.savings), 0)} tonight.`);
-      save(); VF.toast('Charging plan applied'); VF.rerender();
+    'i-apply': () => {
+      const p = I.plan();
+      VF.undoable(`Plan on: ${p.total} vehicles charge tonight for about ${money(p.cost, 0)}`, () => {
+        I.cfg().applied = { at: VF.now(), strategy: p.strategy, cost: p.cost, savings: p.savings, ready: p.ready, total: p.total };
+        VF.fleetNotice('info', 'Smart charging plan applied', `${p.total} vehicles scheduled for ${money(p.cost, 0)}, saving about ${money(Math.max(0, p.savings), 0)} tonight.`);
+        save(); VF.rerender();
+      }, { undone: 'Plan switched off' });
     },
     'i-assets': () => {
       const c = I.cfg(); const d0 = F().depots[0];
@@ -422,10 +464,11 @@
       C.modal({ title: 'V2G economics', submitLabel: 'Save', body: `<div class="form-grid-2">${C.field(`Export price (${VF.state.settings.currency}/kWh)`, C.input('price', c.exportPrice, 'type="number" step="0.05" min="0" max="20"'))}${C.field('Battery wear (per kWh)', C.input('wear', c.wear, 'type="number" step="0.01" min="0" max="5"'), 'Pack cost ÷ (cycle life × kWh)')}${C.field('Power per vehicle (kW)', C.input('kw', c.maxKw, 'type="number" step="1" min="1" max="150"'))}</div>`,
         onSubmit(d) { const a = num(d.price, 0, 20), b = num(d.wear, 0, 5), k = num(d.kw, 1, 150); if ([a, b, k].includes(null)) return 'Check the numbers.'; Object.assign(c, { exportPrice: a, wear: b, maxKw: k }); save(); VF.toast('Saved'); VF.rerender(); return null; } });
     },
-    'i-event': async () => {
-      const x = I.v2g(); if (!await C.confirm({ title: 'Simulate a grid event?', icon: 'zap', confirmLabel: 'Start event', body: `For the next 2 hours, up to ${x.enrolled} enrolled vehicles parked at depots export up to ${fmt.kw(x.capKw)} to support the grid. Each stops at ${I.cfg().v2g.floor}%.` })) return;
-      I.cfg().event = { start: VF.now(), end: VF.now() + 2 * HOUR, kwh: 0, lastT: VF.now() };
-      VF.fleetNotice('warning', 'Grid event started', 'The grid operator asked for support. Parked enrolled vehicles are exporting power for 2 hours.'); save(); VF.toast('Grid event started'); VF.rerender();
+    'i-event': () => {
+      VF.undoable('Grid event started (simulation, 2 hours)', () => {
+        I.cfg().event = { start: VF.now(), end: VF.now() + 2 * HOUR, kwh: 0, lastT: VF.now() };
+        VF.fleetNotice('warning', 'Grid event started', 'The grid operator asked for support. Parked enrolled vehicles are exporting power for 2 hours.'); save(); VF.rerender();
+      }, { undone: 'Grid event cancelled' });
     },
     'i-event-stop': re(() => { const e = I.cfg().event; if (e) e.end = VF.now() - 1; }),
     'i-scale': (el) => { ui.iScale = +el.dataset.k; VF.rerender(); },

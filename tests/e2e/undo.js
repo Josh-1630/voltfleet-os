@@ -1,0 +1,158 @@
+// Undo instead of "Are you sure?": everyday changes happen at once and a toast offers Undo (or Ctrl/Cmd+Z). Undo puts
+// back exactly what the change took away, keeps the audit trail and logs the undo. Changes that reach the outside
+// world still ask first. Also the simple-first Smart Charging and Charging Stations pages.
+const { chromium, devices } = require('playwright');
+const ok = (c, m) => console.log((c ? 'PASS ' : 'FAIL ') + m);
+const BLOCK = /supabase\.co|cartocdn|maptiler|osrm|wikipedia|wikimedia|open-meteo|fonts\.g/;
+(async () => {
+  const b = await chromium.launch(); const errs = [];
+  const open = async (ctxOpts, role) => {
+    const ctx = await b.newContext({ serviceWorkers: 'block', viewport: { width: 1366, height: 900 }, ...ctxOpts }); const p = await ctx.newPage();
+    p.on('pageerror', (e) => errs.push(e.message)); await p.route(BLOCK, (r) => r.abort());
+    await p.goto('http://localhost:8080/?demo'); await p.waitForTimeout(500);
+    await p.click(`[data-role="${role}"]`); await p.click('.demo-acct:not([disabled])'); await p.waitForTimeout(1500);
+    return { ctx, p };
+  };
+  const go = async (p, h) => { await p.evaluate((x) => { location.hash = x; }, h); await p.waitForTimeout(800); };
+  const noDialog = async (p) => !(await p.isVisible('.dialog[role=alertdialog]'));
+  const undoBtn = '#toasts .toast-act';
+
+  // ---------------------------------------------------------------- manager: drivers, notifications, Ctrl+Z
+  {
+    const { ctx, p } = await open({}, 'manager');
+    await go(p, 'm-fleet');
+    const d0 = await p.evaluate(() => { const d = VF.state.fleet.drivers.find((x) => x.vehicleId); return { id: d.id, vid: d.vehicleId, n: VF.state.fleet.drivers.length, audits: VF.state.audit.length }; });
+    await p.evaluate((id) => { document.querySelector(`[data-act="m-del-driver"][data-id="${id}"]`).click(); }, d0.id); await p.waitForTimeout(400);
+    ok(await noDialog(p), 'remove driver: no confirm pop-up');
+    const t = await p.evaluate(() => { const x = document.querySelector('#toasts .toast.has-act'); return x ? { text: x.textContent, btn: x.querySelector('button').textContent } : null; });
+    ok(t && /removed/.test(t.text) && t.btn === 'Undo', `remove driver: toast with an Undo button (${t && t.text})`);
+    ok(await p.evaluate((d) => !VF.fleetDriver(d.id) && !VF.fleetVehicle(d.vid).driverId, d0), 'remove driver: driver gone and vehicle unassigned at once');
+    await p.click(undoBtn); await p.waitForTimeout(400);
+    const back = await p.evaluate((d) => ({ dr: !!VF.fleetDriver(d.id), assigned: VF.fleetVehicle(d.vid).driverId === d.id && VF.fleetDriver(d.id).vehicleId === d.vid, n: VF.state.fleet.drivers.length, undoAudit: VF.state.audit.some((a) => a.action === 'undo' || a.what === 'undo' || JSON.stringify(a).includes('"undo"')), audits: VF.state.audit.length }), d0);
+    ok(back.dr && back.assigned && back.n === d0.n, 'Undo: driver back, still assigned to the same vehicle');
+    ok(back.undoAudit && back.audits >= d0.audits + 1, 'Undo: the undo is logged in the audit trail');
+    ok(await p.evaluate(() => /is back/.test(document.getElementById('toasts').textContent)), 'Undo: says what came back');
+
+    // Ctrl+Z
+    await go(p, 'm-notifications');
+    const n0 = await p.evaluate(() => VF.state.fleet.notices.length);
+    await p.click('[data-act="m-n-del"]'); await p.waitForTimeout(400);
+    ok(await noDialog(p) && (await p.evaluate(() => VF.state.fleet.notices.length)) === n0 - 1, 'delete notification: at once, no pop-up');
+    await p.keyboard.press('Control+z'); await p.waitForTimeout(400);
+    ok((await p.evaluate(() => VF.state.fleet.notices.length)) === n0, 'Ctrl+Z brings the notification back');
+    await p.keyboard.press('Control+z'); await p.waitForTimeout(300);
+    ok((await p.evaluate(() => VF.state.fleet.notices.length)) === n0, 'a second Ctrl+Z does nothing (one undo per change)');
+    // Ctrl+Z inside a text field is left to the field
+    await p.click('[data-act="m-n-del"]'); await p.waitForTimeout(300);
+    await p.evaluate(() => { const i = document.createElement('input'); i.id = 'tmp-in'; document.body.appendChild(i); i.focus(); });
+    await p.keyboard.press('Control+z'); await p.waitForTimeout(300);
+    ok((await p.evaluate(() => VF.state.fleet.notices.length)) === n0 - 1, 'Ctrl+Z in a text field does not undo the app change');
+    await p.evaluate(() => document.getElementById('tmp-in').remove());
+    // live changes made meanwhile survive the undo
+    await p.click('[data-act="m-n-del"]'); await p.waitForTimeout(300);
+    const live = await p.evaluate(() => { const v = VF.state.fleet.vehicles[0]; v.color = 'live-edit'; return { id: v.id }; });
+    await p.click(undoBtn); await p.waitForTimeout(300);
+    ok(await p.evaluate((l) => VF.fleetVehicle(l.id).color === 'live-edit' && VF.state.fleet.notices.length >= 1, live), 'Undo leaves changes that happened meanwhile alone');
+    // the toast goes away on its own
+    await p.click('[data-act="m-n-del"]'); await p.waitForTimeout(8600);
+    ok(!(await p.isVisible(undoBtn)), 'the Undo toast leaves after a few seconds');
+    await p.keyboard.press('Control+z'); await p.waitForTimeout(300);
+    ok(true, 'Ctrl+Z after the toast has gone is harmless');
+
+    // things that reach the outside world still ask first
+    await go(p, 'm-settings');
+    const reset = await p.$('[data-act="m-reset-fleet"]');
+    if (reset) { await reset.click(); await p.waitForTimeout(300); ok(await p.isVisible('.dialog[role=alertdialog]'), 'reset fleet data still asks first'); await p.keyboard.press('Escape'); }
+
+    // ---------------------------------------------------------------- Smart Charging, simple first
+    await go(p, 'm-smart');
+    const sc = await p.evaluate(() => ({
+      hero: !!document.querySelector('.sc-hero'), h: document.querySelector('.sc-hero .sc-main').textContent.replace(/\s+/g, ' '),
+      goals: document.querySelectorAll('.sc-goal[data-act="i-strategy"]').length, pressed: document.querySelectorAll('.sc-goal[aria-pressed="true"]').length,
+      tiles: document.querySelectorAll('.sc-tiles > *').length, rows: document.querySelectorAll('.sco-row').length,
+      details: !!document.getElementById('sc-details'), chart: !!document.querySelector('.sc-hero ~ * canvas, #sc-details canvas'),
+      apply: !!document.querySelector('.sc-hero [data-act="i-apply"]'),
+    }));
+    ok(sc.hero && /charging plan/i.test(sc.h) && /ready on time|No vehicles/.test(sc.h), `smart: one clear plan at the top (${sc.h.trim().slice(0, 80)})`);
+    ok(sc.goals >= 3 && sc.pressed === 1, `smart: simple goal choice, one picked (${sc.goals})`);
+    ok(sc.tiles === 3, `smart: three numbers that matter (${sc.tiles})`);
+    ok(sc.rows >= 1 && sc.rows <= 5, `smart: short charging order (${sc.rows} rows)`);
+    ok(!sc.details, 'smart: the detailed planner is folded away');
+    ok(sc.apply, 'smart: one button turns the plan on');
+    const before = await p.evaluate(() => VF.intel.cfg().strategy);
+    const other = await p.evaluate((s) => document.querySelector(`.sc-goal:not([data-k="${s}"])`).dataset.k, before);
+    await p.click(`.sc-goal[data-k="${other}"]`); await p.waitForTimeout(500);
+    ok(await p.evaluate((k) => VF.intel.cfg().strategy === k && document.querySelector(`.sc-goal[data-k="${k}"]`).getAttribute('aria-pressed') === 'true', other), 'smart: picking a goal changes the plan');
+    await p.click('.sc-hero [data-act="i-apply"]'); await p.waitForTimeout(500);
+    ok(await noDialog(p) && await p.evaluate(() => !!VF.intel.cfg().applied), 'smart: Turn on plan works at once');
+    await p.click(undoBtn); await p.waitForTimeout(400);
+    ok(await p.evaluate(() => !VF.intel.cfg().applied), 'smart: Undo turns the plan back off');
+    await p.click('.sc-hero [data-act="i-apply"]'); await p.waitForTimeout(400);
+    ok(await p.isVisible('.sc-hero [data-act="i-unapply"]'), 'smart: plan on shows a Turn off button');
+    await p.click('.sc-hero [data-act="i-unapply"]'); await p.waitForTimeout(400);
+    ok(await p.evaluate(() => !VF.intel.cfg().applied), 'smart: Turn off works');
+    await p.click(undoBtn); await p.waitForTimeout(400);
+    ok(await p.evaluate(() => !!VF.intel.cfg().applied), 'smart: Undo turns it back on');
+    const all = await p.$('[data-act="i-all"]');
+    if (all) { await all.click(); await p.waitForTimeout(400); ok((await p.$$eval('.sco-row', (r) => r.length)) > 5, 'smart: Show all lists every vehicle'); }
+    await p.click('[data-act="i-details"]'); await p.waitForTimeout(700);
+    ok(await p.evaluate(() => !!document.getElementById('sc-details') && /Charging timeline/.test(document.body.textContent)), 'smart: Show details opens the full planner');
+    await p.click('[data-act="i-details"]'); await p.waitForTimeout(400);
+    ok(await p.evaluate(() => !document.getElementById('sc-details')), 'smart: and folds it away again');
+    const win = await p.evaluate(() => [...document.querySelectorAll('.sco-row')].map((r) => r.textContent.replace(/\s+/g, ' ')).slice(0, 3));
+    ok(win.length && win.every((x) => !/undefined|NaN/.test(x)), `smart: order rows read cleanly (${win[0]})`);
+
+    // ---------------------------------------------------------------- Charging Stations, simple first
+    await go(p, 'm-stations');
+    const st = await p.evaluate(() => {
+      const f = document.getElementById('st-filters');
+      return { best: !!document.querySelector('.st-best'), bestBtn: !!document.querySelector('.st-best .btn'), facts: document.querySelectorAll('.st-facts').length,
+        conns: document.querySelectorAll('details.st-conns').length, connsOpen: document.querySelectorAll('details.st-conns[open]').length,
+        price: document.querySelectorAll('.st-price').length, filtersHidden: !f || f.hidden || getComputedStyle(f).display === 'none',
+        free: !!document.getElementById('m-stavail'), near: !!document.getElementById('f-stfrom'), text: document.querySelector('.st-facts') ? document.querySelector('.st-facts').textContent : '' };
+    });
+    ok(st.best && st.bestBtn, 'stations: a "best pick right now" card with an action');
+    ok(st.facts >= 3 && /kW/.test(st.text), `stations: one plain facts line per station (${st.text.trim()})`);
+    ok(st.conns >= 3 && st.connsOpen === 0, 'stations: connector details folded away');
+    ok(st.price >= 3, 'stations: a simple price line');
+    ok(st.filtersHidden && st.free && st.near, 'stations: only Free now and Near on show; the rest under Filters');
+    await ctx.close();
+  }
+
+  // ---------------------------------------------------------------- driver cancels a booking, then undoes it
+  {
+    const { ctx, p } = await open(devices['iPhone 13'], 'driver');
+    await go(p, 'driver-home');
+    await p.click('[data-act="d-auto"]'); await p.waitForTimeout(1200);
+    const bk = await p.evaluate(() => { const b = VF.activeBooking(VF.session.userId.replace(/^u-/, '')) || VF.state.bookings.find((x) => x.status === 'confirmed' && ('u-' + x.driverId === VF.session.userId || x.driverId === VF.session.userId)); return b ? { id: b.id, status: b.status } : null; });
+    ok(!!bk, 'driver: booked a charger');
+    if (bk) {
+      await go(p, 'driver-home');
+      await p.click(`[data-act="d-cancel"][data-id="${bk.id}"]`); await p.waitForTimeout(400);
+      ok(await noDialog(p) && await p.evaluate((id) => VF.booking(id).status === 'cancelled', bk.id), 'driver: cancel booking happens at once, no pop-up');
+      await p.click(undoBtn); await p.waitForTimeout(400);
+      ok(await p.evaluate((b) => VF.booking(b.id).status === b.status, bk), 'driver: Undo restores the booking');
+      ok(await p.evaluate(() => /slot is held/.test(document.getElementById('toasts').textContent)), 'driver: and says the slot is held');
+    }
+    await ctx.close();
+  }
+
+  // ---------------------------------------------------------------- operator cancels a booking, then undoes it
+  {
+    const { ctx, p } = await open({}, 'operator');
+    await go(p, 'op-bookings');
+    const id = await p.evaluate(() => { const x = document.querySelector('[data-act="op-bcancel"]'); return x && x.dataset.id; });
+    ok(!!id, 'operator: a booking to cancel');
+    if (id) {
+      const st0 = await p.evaluate((i) => VF.booking(i).status, id);
+      await p.click(`[data-act="op-bcancel"][data-id="${id}"]`); await p.waitForTimeout(400);
+      ok(await noDialog(p) && await p.evaluate((i) => VF.booking(i).status === 'cancelled', id), 'operator: cancel happens at once');
+      await p.click(undoBtn); await p.waitForTimeout(400);
+      ok(await p.evaluate((a) => VF.booking(a[0]).status === a[1], [id, st0]), 'operator: Undo restores the booking');
+    }
+    await ctx.close();
+  }
+
+  ok(!errs.length, 'no page errors' + (errs.length ? ': ' + errs.slice(0, 3).join(' | ') : ''));
+  await b.close();
+})();
