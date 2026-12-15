@@ -19,6 +19,8 @@
     mapbox: (dark) => ({ name: 'Mapbox', needsKey: true, url: `https://api.mapbox.com/styles/v1/mapbox/${dark ? 'dark-v11' : 'light-v11'}/tiles/256/{z}/{x}/{y}{r}?access_token=${encodeURIComponent(cfg.key)}`, attribution: `&copy; <a href="https://www.mapbox.com/about/maps/" target="_blank" rel="noopener">Mapbox</a> ${OSM}`, maxZoom: 20 }),
     custom: () => ({ name: 'Custom tiles', url: cfg.url, attribution: cfg.attribution || '', maxZoom: cfg.maxZoom || 19 }),
   };
+  // A provider that needs a key but has none (the key is added at deploy time) hands over to `fallback`.
+  if (PROVIDERS[cfg.provider] && PROVIDERS[cfg.provider](false).needsKey && !cfg.key) cfg.provider = cfg.fallback && PROVIDERS[cfg.fallback] ? cfg.fallback : 'none';
   const provider = (dark) => (PROVIDERS[cfg.provider] ? PROVIDERS[cfg.provider](dark) : null);
 
   const M = VF.maps = { cfg, instances: {}, specs: {}, failed: false };

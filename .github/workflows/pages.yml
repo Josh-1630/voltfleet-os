@@ -82,6 +82,12 @@ jobs:
         run: |
           mkdir _site
           cp -r index.html styles.css sw.js manifest.webmanifest icon.svg .nojekyll icons img js fonts _site/
+      # The MapTiler key lives only in the repository secret MAPTILER_KEY and is written into the published copy of
+      # js/config.js here. Without the secret the maps fall back to CARTO.
+      - name: Add the map key
+        env:
+          MAPTILER_KEY: ${{ secrets.MAPTILER_KEY }}
+        run: node tools/set-map-key.cjs _site/js/config.js
       - uses: actions/upload-pages-artifact@v3
         with:
           path: _site

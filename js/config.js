@@ -41,9 +41,14 @@ window.VOLTFLEET_CAPTCHA = {
   siteKey: '',
 };
 
+/* Launch maps: MapTiler. The key is NOT kept in this repository. The deploy job (.github/workflows/pages.yml) writes it
+   into the published copy of this file from the GitHub Actions secret MAPTILER_KEY. A MapTiler key is a browser key
+   that every visitor's browser sees, so restrict it in MapTiler to this site's address (Allowed HTTP origins).
+   Without a key (local runs, tests, or before the secret is added) the maps use `fallback`. */
 window.VOLTFLEET_MAPS = {
-  provider: 'carto',
-  key: '',
+  provider: 'maptiler',
+  key: '', // filled in at deploy time; leave empty here
+  fallback: 'carto',
   routing: 'osrm',
   osrmUrl: 'https://router.project-osrm.org',
 };
