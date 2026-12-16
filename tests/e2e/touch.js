@@ -30,7 +30,7 @@ const BLOCK = /supabase\.co|cartocdn|maptiler|osrm|wikipedia|wikimedia|open-mete
   for (let k = 1; k <= 6; k++) await c0.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: 300 - 220 * k / 6, y: 524 }] });
   await c0.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
   await p.waitForTimeout(120);
-  const mid = await p.evaluate(() => [location.hash.slice(1), document.getElementById('view').getAttribute('data-dir')]);
+  const mid = await p.evaluate(() => [location.hash.slice(1), document.getElementById('view').getAttribute('data-dir'), VF.ux.swipeWhy, (() => { const el = document.elementFromPoint(300, 520); return el ? el.tagName + '.' + String(el.className.baseVal != null ? el.className.baseVal : el.className).slice(0, 40) : '-'; })(), !!document.querySelector('.drawer-open'), (() => { const d = document.getElementById('dialog'); return !!(d && !d.hidden); })()]);
   ok(mid[0] === 'driver-charge' && mid[1] === 'next', `swipe left opens the next tab and slides in from the right (${mid.join(' ')})`);
   await p.waitForTimeout(600);
   ok(await p.evaluate(() => document.querySelector('#tabbar a[href="#driver-charge"]').getAttribute('aria-current') === 'page'), 'the tab bar follows the swipe');

@@ -187,22 +187,28 @@
   let sw = null;
   const blocked = () => document.body.classList.contains('map-full-open') || !!document.querySelector('.drawer-open') || (() => { const d = document.getElementById('dialog'); return !!(d && !d.hidden); })();
   document.addEventListener('touchstart', (e) => {
-    sw = null;
-    if (!phone() || e.touches.length !== 1 || blocked()) return;
+    sw = null; const why = (w) => { U.swipeWhy = w; };
+    if (!phone() || e.touches.length !== 1 || blocked()) return why('off');
     const t = e.target; const view = document.getElementById('view');
-    if (!view || !view.contains(t) || (t.closest && t.closest(NO_SWIPE)) || scrollsSideways(t)) return;
+    if (!view || !view.contains(t)) return why('outside');
+    if ((t.closest && t.closest(NO_SWIPE)) || scrollsSideways(t)) return why('own-swipe');
     const p = e.touches[0];
-    if (p.clientX < 18 || p.clientX > window.innerWidth - 18) return; // leave the screen edges to the browser's own back gesture
-    sw = { x: p.clientX, y: p.clientY, t: Date.now() };
+    if (p.clientX < 18 || p.clientX > window.innerWidth - 18) return why('edge'); // leave the screen edges to the browser's own back gesture
+    sw = { x: p.clientX, y: p.clientY, t: Date.now() }; why('tracking');
+    // Live updates can replace the card under the finger mid-swipe; the end of the touch then goes to the old,
+    // detached element and never reaches the document. Listen on the element itself too.
+    t.addEventListener('touchend', swipeEnd, { once: true, passive: true });
   }, { passive: true });
-  document.addEventListener('touchend', (e) => {
+  document.addEventListener('touchend', (e) => swipeEnd(e), { passive: true });
+  function swipeEnd(e) {
     if (!sw) return; const s = sw; sw = null;
     const p = e.changedTouches[0]; const dx = p.clientX - s.x, dy = p.clientY - s.y;
-    if (Date.now() - s.t > 1000 || Math.abs(dx) < 80 || Math.abs(dx) < Math.abs(dy) * 2) return;
+    if (Date.now() - s.t > 1000 || Math.abs(dx) < 80 || Math.abs(dx) < Math.abs(dy) * 2) { U.swipeWhy = 'not-a-swipe'; return; }
+    U.swipeWhy = 'swipe';
     const list = tabsNow(); const i = list.indexOf(VF.route()); if (i < 0) return;
     const j = i + (dx < 0 ? 1 : -1); if (j < 0 || j >= list.length) return;
     U.goTab(list[j], 'swipe');
-  }, { passive: true });
+  }
 
   // More: a bottom sheet on phones. Drag it down to close.
   let sh = null;
