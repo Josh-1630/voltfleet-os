@@ -223,16 +223,19 @@
     </div>`;
   }
 
+  // Bookings, simple first: your booking now (or one button to get one), then past bookings as a plain list.
   function pageBookings() {
     const { d, v, m } = ctx();
     const mine = VF.state.bookings.filter((b) => b.driverId === d.id && !b.sim).sort((a, b) => b.createdAt - a.createdAt);
     const active = mine.find((b) => ['confirmed', 'charging'].includes(b.status));
     const past = mine.filter((b) => b !== active);
-    const sessions = VF.state.sessions.filter((x) => x.driverId === d.id);
+    const canBook = d.consents.telematics && !['charging', 'waiting', 'stranded'].includes(v.status);
+    const all = ui.more.bookAll;
+    const row = (b) => { const st = VF.station(b.stationId); return `<li class="bk-row"><div><strong>${esc(st ? st.name : 'Station')}</strong><span class="small muted">${VF.fmtStamp(b.start)} · <span class="mono">${esc(b.code)}</span>${b.actualKwh != null ? ` · ${fmt.kwh(b.actualKwh)}` : ''}</span></div><div class="bk-right">${VF.bookingPill(b)}<span class="num">${b.actualCost != null ? fmt.money(b.actualCost) : ''}</span></div></li>`; };
     return `<div class="dash">
-      ${active ? chargeCard(v, m, tripInfo(v, m), 'span-6') : card('span-6', 'Active booking', '', `<div class="empty-state">${icon('ticket')}<p class="muted">No active booking. Your slot is held when you book, so you never queue.</p><button class="btn primary" data-act="d-go" data-tab="driver-charge">Find a charger</button></div>`)}
-      ${card('span-6', 'Charging this month', '', `<div class="stats-3">${stat('Sessions', sessions.length)}${stat('Energy', fmt.kwh(sum(sessions, (x) => x.kwh)))}${stat('Spent', fmt.money(sum(sessions, (x) => x.cost), 0))}</div>`)}
-      ${card('span-12 flush', 'History', '', past.length ? `<div class="table-wrap"><table class="t"><thead><tr><th>Station</th><th>Date</th><th>Code</th><th>Status</th><th class="r">Energy</th><th class="r">Cost</th></tr></thead><tbody>${past.map((b) => `<tr><td class="strong">${esc(VF.station(b.stationId).name)}</td><td class="num">${VF.fmtStamp(b.start)}</td><td class="mono small">${esc(b.code)}</td><td>${VF.bookingPill(b)}</td><td class="r num">${b.actualKwh != null ? fmt.kwh(b.actualKwh) : '—'}</td><td class="r num">${b.actualCost != null ? fmt.money(b.actualCost) : '—'}</td></tr>`).join('')}</tbody></table></div>` : '<p class="muted small pad">Past bookings will appear here.</p>')}
+      ${active ? chargeCard(v, m, tripInfo(v, m), 'span-12') : `<section class="card span-12 bk-none"><div class="bk-none-ic">${icon('ticket')}</div><div class="grow"><h3>No booking right now</h3><p class="muted small">Book and your charger is held for you, so you never queue.</p></div>
+        <div class="bk-none-act"><button class="btn primary" data-act="d-auto" ${canBook ? '' : 'disabled'}>${icon('bolt')}Book a charger</button><button class="link-btn" data-act="d-go" data-tab="driver-charge">or choose one yourself</button></div></section>`}
+      ${card('span-12', 'Past bookings', past.length ? `<a class="link-btn" href="#driver-wallet">Spending</a>` : '', past.length ? `<ul class="bk-list">${past.slice(0, all ? 50 : 5).map(row).join('')}</ul>${past.length > 5 ? `<button type="button" class="link-btn d-all" data-act="d-more" data-k="bookAll" aria-expanded="${!!all}">${all ? 'Show fewer' : `Show all ${past.length}`}</button>` : ''}` : '<p class="muted small">Your past bookings will appear here.</p>')}
     </div>`;
   }
 
@@ -398,7 +401,7 @@
       if (!opt) { VF.toast('That slot was just taken. Pick another one.'); VF.rerender(); return; }
       doBook(opt, 'manual'); ui.sheet = null; VF.rerender();
     },
-    'd-more': (el) => { const k = el.dataset.k; if (!['home', 'vehicle', 'me', 'chargeAll'].includes(k)) return; ui.more[k] = !ui.more[k]; VF.rerender(); },
+    'd-more': (el) => { const k = el.dataset.k; if (!['home', 'vehicle', 'me', 'chargeAll', 'walletAll', 'bookAll'].includes(k)) return; ui.more[k] = !ui.more[k]; VF.rerender(); },
     'd-cancel': (el) => { const { u } = ctx(); VF.undoable('Booking cancelled. The slot is free for others.', () => { VF.cancelBooking(el.dataset.id, u.id, 'Cancelled by driver'); VF.save(); VF.rerender(); }, { undone: 'Booking restored, your slot is held' }); },
     'd-stop': () => {
       const { d } = ctx(); const b = VF.activeBooking(d.id); if (!b) return;

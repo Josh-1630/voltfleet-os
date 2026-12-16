@@ -210,6 +210,20 @@ const BLOCK = /supabase\.co|cartocdn|maptiler|osrm|wikipedia|wikimedia|open-mete
     await p.click('[data-act="d-more"][data-k="me"]'); await p.waitForTimeout(600);
     h = await heads();
     ok(h.includes('Consent history') && h.includes('What a station sees') && !!(await p.$('[data-act="lite-set"]')), 'driver me: Show more has low-data mode, what a station sees and consent history');
+    await go(p, 'driver-wallet');
+    const w = await p.evaluate(() => ({ topup: document.querySelectorAll('#view [data-act="d-topup"]').length, change: !!document.querySelector('.wallet-hero [data-act="d-wallet-method"]'), two: document.querySelectorAll('.w-two > div').length, rows: document.querySelectorAll('.tx-list li').length, stats: document.querySelectorAll('#view .stat-card').length }));
+    ok(w.topup === 1 && w.change && w.two === 2 && w.stats === 0, 'driver wallet: balance, one Top up, a small Change link and two numbers (spent, saved)');
+    ok(w.rows <= 4, `driver wallet: only the last few payments (${w.rows})`);
+    if (await p.$('[data-act="d-more"][data-k="walletAll"]')) {
+      await p.click('[data-act="d-more"][data-k="walletAll"]'); await p.waitForTimeout(500);
+      ok((await p.$$eval('.tx-list li', (x) => x.length)) > w.rows, 'driver wallet: Show all lists every payment');
+    }
+    await go(p, 'driver-bookings');
+    const bk = await p.evaluate(() => ({ book: !!document.querySelector('#view [data-act="d-auto"]'), table: !!document.querySelector('#view table'), stats: !!document.querySelector('#view .stats-3') }));
+    ok(bk.book && !bk.table && !bk.stats, 'driver bookings: no booking shows one Book a charger button; no table or stats');
+    await p.click('#view [data-act="d-auto"]'); await p.waitForTimeout(1200);
+    await go(p, 'driver-bookings');
+    ok(await p.isVisible('#view [data-act="d-cancel"]'), 'driver bookings: the held slot shows at the top');
     await ctx.close();
   }
 

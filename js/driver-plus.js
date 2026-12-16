@@ -37,19 +37,25 @@
     const km = kwh * 0.92 / (m.eff * 1.05); const petrol = km * 8 / 100 * 14.8;
     return { month, spent, kwh, km, petrol, saved: petrol - spent, co2: km * 0.19 - kwh * VF.CO2.GRID_KG_PER_KWH };
   }
+  // Wallet, simple first: the balance and one Top up button, two numbers that matter, the last few payments.
+  function txRow(r) {
+    return `<li><span class="att-ic ${r.kind === 'carry' ? 'muted' : r.amount > 0 ? 'ok' : r.kind === 'charge' ? 'teal' : 'warn'}">${icon(r.kind === 'carry' ? 'wallet' : r.amount > 0 ? 'plus' : r.kind === 'charge' ? 'plug-zap' : r.kind === 'fee' ? 'ticket' : 'truck')}</span><div><strong>${esc(r.label)}</strong><span class="small muted">${VF.fmtStamp(r.t)}${r.kwh ? ` · ${fmt.kwh(r.kwh)}` : ''}</span></div><span class="num ${r.amount > 0 ? 'text-ok' : ''}">${r.amount > 0 ? '+' : '−'}${money(Math.abs(r.amount))}</span>${r.kind === 'charge' ? `<button class="icon-btn" data-act="d-receipt" data-id="${esc(r.ref)}" aria-label="Download receipt" data-tip="Receipt">${icon('download')}</button>` : '<span></span>'}</li>`;
+  }
   function pageWallet() {
     const { u, d, v, m } = ctx(); const L = ledger(d, u);
     const { month, spent, kwh, km, saved } = savings(d, u, m, L);
-    const low = L.balance < 60;
+    const low = L.balance < 60; const all = VF.driverMore('walletAll'); const n = L.rows.length;
+    const co2 = km * 0.19 - kwh * VF.CO2.GRID_KG_PER_KWH;
     return `<div class="aurora" aria-hidden="true"><i></i><i></i><i></i></div><div class="dash">
-      <section class="card span-12 wallet-hero beam"><div class="wh-top"><div><span class="eyebrow">VoltFleet wallet</span><div class="wh-bal num" data-tween>${money(L.balance)}</div><span class="small">Pays bookings and charging automatically · ${esc(L.w.method.provider)} ${esc(L.w.method.to)}</span></div><span class="wh-ic">${icon('wallet')}</span></div>
-        <div class="row gap"><button class="btn light" data-act="d-topup">${icon('plus')}Top up</button><button class="btn ghost-light" data-act="d-wallet-method">${icon('smartphone')}Change wallet</button></div></section>
+      <section class="card span-12 wallet-hero beam"><div class="wh-top"><div><span class="eyebrow">VoltFleet wallet</span><div class="wh-bal num" data-tween>${money(L.balance)}</div><span class="small">Pays your bookings and charging for you</span></div><span class="wh-ic">${icon('wallet')}</span></div>
+        <button class="btn light lg wh-top-up" data-act="d-topup">${icon('plus')}Top up</button>
+        <p class="wh-from small">From ${esc(L.w.method.provider)} ${esc(L.w.method.to)} · <button type="button" class="link-btn" data-act="d-wallet-method">Change</button></p></section>
       ${low ? `<div class="span-12">${C.banner('warn', 'wallet', `<strong>Low balance.</strong> Top up before your next booking; a charge usually costs ${money(40, 0)}–${money(120, 0)}.`)}</div>` : ''}
-      ${C.stat({ icon: 'zap', label: 'Charging, 30 days', value: money(spent, 0), hint: `${fmt.kwh(kwh)} · ${month.length} session${month.length === 1 ? '' : 's'}` }).replace('class="stat-card', 'class="stat-card span-4')}
-      ${C.stat({ icon: 'fuel', label: 'Saved vs petrol', value: money(Math.max(0, saved), 0), hint: `same ${fmt.km(km)} in a petrol car at ${money(14.8)}/L`, tone: 'lime' }).replace('class="stat-card', 'class="stat-card span-4')}
-      ${C.stat({ icon: 'leaf', label: 'CO₂ avoided', value: fmt.n(km * 0.19 - kwh * VF.CO2.GRID_KG_PER_KWH, 0), unit: 'kg', hint: 'vs a petrol car' }).replace('class="stat-card', 'class="stat-card span-4')}
-      ${C.card({ cls: 'span-12 flush', title: 'Activity', sub: 'Top-ups, bookings and charging receipts' }, L.rows.length ? `<ul class="tx-list">${L.rows.slice(0, 25).map((r) => `<li><span class="att-ic ${r.kind === 'carry' ? 'muted' : r.amount > 0 ? 'ok' : r.kind === 'charge' ? 'teal' : 'warn'}">${icon(r.kind === 'carry' ? 'wallet' : r.amount > 0 ? 'plus' : r.kind === 'charge' ? 'plug-zap' : r.kind === 'fee' ? 'ticket' : 'truck')}</span><div><strong>${esc(r.label)}</strong><span class="small muted">${VF.fmtStamp(r.t)}${r.kwh ? ` · ${fmt.kwh(r.kwh)}` : ''}</span></div><span class="num ${r.amount > 0 ? 'text-ok' : ''}">${r.amount > 0 ? '+' : '−'}${money(Math.abs(r.amount))}</span>${r.kind === 'charge' ? `<button class="icon-btn" data-act="d-receipt" data-id="${esc(r.ref)}" aria-label="Download receipt" data-tip="Receipt">${icon('download')}</button>` : '<span></span>'}</li>`).join('')}</ul>` : C.empty({ icon: 'wallet', title: 'No activity yet' }))}
-      <p class="span-12 small muted">${icon('lock')} Payments are simulated in this demo. When live, you approve each top-up on your own phone with your Mobile Money PIN; VoltFleet never asks for your PIN.</p>
+      <section class="card span-12 w-month"><span class="eyebrow">Last 30 days</span>
+        <div class="w-two"><div><span class="small muted">Spent on charging</span><strong class="num">${money(spent, 0)}</strong><span class="small muted">${fmt.kwh(kwh)} · ${month.length} charge${month.length === 1 ? '' : 's'}</span></div>
+          <div class="w-saved"><span class="small muted">Saved vs petrol</span><strong class="num">${money(Math.max(0, saved), 0)}</strong><span class="small muted">${co2 >= 1 ? `${fmt.n(co2, 0)} kg CO₂ avoided` : `${fmt.km(km)} driven`}</span></div></div></section>
+      ${C.card({ cls: 'span-12 flush', title: 'Recent payments' }, n ? `<ul class="tx-list">${L.rows.slice(0, all ? 25 : 4).map(txRow).join('')}</ul>${n > 4 ? `<div class="w-all"><button type="button" class="link-btn" data-act="d-more" data-k="walletAll" aria-expanded="${all}">${all ? 'Show fewer' : `Show all ${Math.min(25, n)}`}</button></div>` : ''}` : C.empty({ icon: 'wallet', title: 'No activity yet', text: 'Top-ups and charging receipts appear here.' }))}
+      <p class="span-12 small muted">${icon('lock')} Payments are simulated in this demo. When live, you approve each top-up on your own phone with your Mobile Money PIN. VoltFleet never asks for it.</p>
     </div>`;
   }
 

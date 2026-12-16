@@ -49,6 +49,7 @@ const BLOCK = /supabase\.co|fonts\.g|cartocdn|osrm|wikipedia|wikimedia|open-mete
   ok(Math.abs(wal.before - wal.after) < 0.005, `R4-03 wallet balance unchanged by retention: ${wal.before} -> ${wal.after}`);
   ok(wal.carry === 380 && wal.row && !wal.old7 && !wal.oldTx, 'R4-03 records over 6 years removed, carried forward as one "Balance brought forward" amount (GHS 380)');
   ok(wal.s800 && wal.period === 2190, 'R4-03 a 2-year-old billing record is kept; a period saved as 730 days moves to the 6-year floor (2190)');
+  await p.evaluate(() => { VF.ui.driver.more.walletAll = true; });
   await go('driver-wallet');
   ok(await p.evaluate(() => /Balance brought forward/.test(document.querySelector('#view').textContent)), 'R4-03 wallet page shows the brought-forward line');
   await as('admin'); await go('ad-privacy');
