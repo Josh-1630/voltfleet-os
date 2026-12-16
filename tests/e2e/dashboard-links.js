@@ -110,7 +110,8 @@ const ok = (c, m) => console.log((c ? 'PASS ' : 'FAIL ') + m);
 
   // ================================================================ driver: Home
   await as('driver');
-  const dHome = async () => { await p.evaluate(() => { location.hash = 'driver-home'; }); await p.waitForTimeout(800); };
+  // The home cards under "Show more" (map, vehicle health, range today) are opened for these link checks.
+  const dHome = async () => { await p.evaluate(() => { VF.ui.driver.more.home = true; location.hash = 'driver-home'; if (VF.route() === 'driver-home') VF.rerender(); }); await p.waitForTimeout(800); };
   await dHome();
   const links = await p.evaluate(() => [...document.querySelectorAll('#view .card-go a.card-link, #view a.db-status')].map((a) => ({ text: a.textContent.trim(), href: a.getAttribute('href') })));
   ok(links.length >= 5, `driver home has linked cards: ${links.map((l) => l.text.slice(0, 24) + ' → ' + l.href).join(', ')}`);

@@ -180,6 +180,39 @@ const BLOCK = /supabase\.co|cartocdn|maptiler|osrm|wikipedia|wikimedia|open-mete
     await ctx.close();
   }
 
+  // ---------------------------------------------------------------- driver app, simple first
+  {
+    const { ctx, p } = await open(devices['iPhone 13'], 'driver');
+    const heads = () => p.evaluate(() => [...document.querySelectorAll('.view h2, .view h3')].map((h) => h.textContent.trim()));
+    await go(p, 'driver-home');
+    let h = await heads();
+    ok(!h.includes('Vehicle health') && !h.includes('Range today') && !h.includes('Route and chargers'), 'driver home: extras folded away');
+    ok((await p.$$eval('.opt-3 .opt', (x) => x.length)) <= 3, 'driver home: three chargers on the route, not more');
+    ok(await p.isVisible('[data-act="d-more"][data-k="home"]'), 'driver home: one Show more button');
+    await p.click('[data-act="d-more"][data-k="home"]'); await p.waitForTimeout(700);
+    h = await heads();
+    ok(['Route and chargers', 'Vehicle health', 'Recent updates', 'Range today', 'My driving'].every((x) => h.includes(x)), 'driver home: Show more brings back map, health, updates, range, driving score');
+    await p.click('[data-act="d-more"][data-k="home"]'); await p.waitForTimeout(500);
+    await go(p, 'driver-charge');
+    const c = await p.evaluate(() => ({ opts: document.querySelectorAll('.opt-list .opt').length, all: !!document.querySelector('[data-act="d-more"][data-k="chargeAll"]'), book: !!document.querySelector('[data-act="d-auto"]') }));
+    ok(c.book && c.opts <= 3 && c.all, `driver charge: one Book now, the 3 best chargers and Show all (${c.opts})`);
+    await p.click('[data-act="d-more"][data-k="chargeAll"]'); await p.waitForTimeout(500);
+    ok((await p.$$eval('.opt-list .opt', (x) => x.length)) > 3, 'driver charge: Show all lists them all');
+    await go(p, 'driver-vehicle');
+    h = await heads();
+    ok(h.includes('Right now') && !h.includes('Live vehicle data') && !h.includes('Connected apps'), 'driver vehicle: battery, range and plugs at a glance; details folded');
+    await p.click('[data-act="d-more"][data-k="vehicle"]'); await p.waitForTimeout(600);
+    ok(await p.isVisible('[data-act="d-consent"][data-k="telematics"]'), 'driver vehicle: Show more reaches Disconnect vehicle');
+    await go(p, 'driver-privacy');
+    h = await heads();
+    ok(h.includes('Sharing') && h.includes('Your data') && await p.isVisible('[data-act="d-delete"]') && await p.isVisible('[data-act="d-export"]'), 'driver me: sharing switches, copy, download and delete stay on show');
+    ok(!h.includes('Consent history') && !h.includes('What a station sees'), 'driver me: the rest folded away');
+    await p.click('[data-act="d-more"][data-k="me"]'); await p.waitForTimeout(600);
+    h = await heads();
+    ok(h.includes('Consent history') && h.includes('What a station sees') && !!(await p.$('[data-act="lite-set"]')), 'driver me: Show more has low-data mode, what a station sees and consent history');
+    await ctx.close();
+  }
+
   ok(!errs.length, 'no page errors' + (errs.length ? ': ' + errs.slice(0, 3).join(' | ') : ''));
   await b.close();
 })();

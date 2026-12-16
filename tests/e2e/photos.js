@@ -22,7 +22,7 @@ const ok = (c, m) => console.log((c ? 'PASS ' : 'FAIL ') + m);
     await ctx.close();
   };
   await run('manager', [['m-dashboard'], ['m-vehicles'], ['m-vehicle', "VF.mgr.ui.vehicle=VF.state.fleet.vehicles[5].id"]], { 'm-dashboard': 'photos-dash.png', 'm-vehicles': 'photos-vehicles.png', 'm-vehicle': 'photos-vehicle.png' });
-  await run('driver', [['driver-home'], ['driver-vehicle']], { 'driver-home': 'photos-driver.png' });
+  await run('driver', [['driver-home', 'VF.ui.driver.more.home=true'], ['driver-vehicle']], { 'driver-home': 'photos-driver.png' });
   await run('admin', [['ad-vehicles', null]], { 'ad-vehicles': 'photos-admin.png' });
   // Connect consent flow brand tiles
   const ctx = await b.newContext({ viewport: { width: 1200, height: 900 }, serviceWorkers: 'block' }); const p = await ctx.newPage();

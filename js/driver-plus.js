@@ -97,11 +97,10 @@
     const { u, d, v } = ctx(); const a = d.alertPrefs = Object.assign({ ch: 'wa', lang: 'en', low: true, done: true, booking: true }, d.alertPrefs);
     return `<div class="dash">
       ${C.card({ cls: 'span-12 me-head' }, `<div class="row between"><div class="row">${C.vehicleImg ? C.vehicleImg(v.model, 'thumb') : ''}<div><strong>${esc(u.name)}</strong><div class="small muted">${esc(v.model)}${v.plate ? ' · ' + esc(v.plate) : ''}</div></div></div><a class="btn" href="#driver-vehicle">${icon('car')}My vehicle</a></div>`)}
-      ${C.card({ cls: 'span-6', title: 'Alerts on my phone', sub: 'Also works with mobile data off' }, `${C.seg([['sms', 'SMS'], ['wa', 'WhatsApp'], ['both', 'Both'], ['app', 'App only']], a.ch, 'd-alert-ch')}
+      ${C.card({ cls: 'span-12', title: 'Alerts on my phone', sub: 'Also works with mobile data off' }, `${C.seg([['sms', 'SMS'], ['wa', 'WhatsApp'], ['both', 'Both'], ['app', 'App only']], a.ch, 'd-alert-ch')}
         <div class="toggles">${[['low', 'Low battery and range warnings'], ['booking', 'Booking reminders and changes'], ['done', 'Charging finished']].map(([k, l]) => `<label class="toggle"><span><strong>${l}</strong></span><input type="checkbox" role="switch" data-chg="d-alert-pref" data-k="${k}" ${a[k] ? 'checked' : ''}></label>`).join('')}</div>
         <label class="field"><span>Language for messages</span>${C.select('d-lang', LANG, a.lang, 'data-chg="d-alert-lang"')}</label>
-        ${VF.ops ? `<p class="small muted">Preview: “${esc(VF.ops.render('low_battery', a.lang, { vehicle: v.model, soc: 14, station: 'Spintex Charge Hub' }))}”</p>` : ''}<p class="small muted">Sent to ${esc(mask(u.phone))}. Simulated until an SMS/WhatsApp provider is connected.</p>`)}
-      <div class="span-6">${VF.lite ? VF.lite.settingsCard() : ''}</div>
+        <p class="small muted">Sent to ${esc(mask(u.phone))}. Simulated until an SMS/WhatsApp provider is connected.</p>${VF.ops ? `<details class="d-preview"><summary>See an example message</summary><p class="small muted">“${esc(VF.ops.render('low_battery', a.lang, { vehicle: v.model, soc: 14, station: 'Spintex Charge Hub' }))}”</p></details>` : ''}`)}
     </div>`;
   }
 
@@ -132,7 +131,8 @@
   // Urgent things first: when a charge is needed, the savings note waits below the home cards.
   P['driver-home'] = () => {
     const rb = rescueBanner(); const win = savingsStrip(); const home = home0(); const urgent = !!rb || home.includes('charge-card is-low');
-    return (rb || (win && !urgent) ? `<div class="dash">${rb || ''}${urgent ? '' : win}</div>` : '') + home + (urgent && win ? `<div class="dash">${win}</div>` : '') + homeExtras();
+    const more = ctx().d.consents.telematics ? `<div class="dash">${VF.driverMoreBtn('home', 'Route map, vehicle health, updates, range today, your driving score and pre-cool')}</div>` + (VF.driverMore('home') ? VF.driverHomeMore() + homeExtras() : '') : '';
+    return (rb || (win && !urgent) ? `<div class="dash">${rb || ''}${urgent ? '' : win}</div>` : '') + home + (urgent && win ? `<div class="dash">${win}</div>` : '') + more;
   };
   P['driver-charge'] = () => { const { u, d } = ctx(); const bal = ledger(d, u).balance; return (bal < 60 ? `<div class="dash"><div class="span-12">${C.banner('warn', 'wallet', `Wallet balance ${money(bal)}. <a href="#driver-wallet">Top up</a> so your booking and charge are paid automatically.`)}</div></div>` : '') + charge0(); };
   P['driver-privacy'] = () => meExtras() + me0();

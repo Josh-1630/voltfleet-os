@@ -4,7 +4,10 @@
 (function () {
   const { esc, clamp, sum, fmt, icon, pill } = VF;
   const MIN = VF.MIN;
-  const ui = VF.ui.driver = { auto: null, sheet: null, confirmDelete: false, dest: '' };
+  const ui = VF.ui.driver = { auto: null, sheet: null, confirmDelete: false, dest: '', more: {} };
+  // Simple first: each page shows what a driver needs now; the rest waits behind one "Show more" button.
+  const moreBtn = (k, hint) => `<div class="span-12 op-more d-more"><button type="button" class="btn sc-details-btn" data-act="d-more" data-k="${k}" aria-expanded="${!!ui.more[k]}">${icon('sliders')}${ui.more[k] ? 'Show less' : 'Show more'}</button>${ui.more[k] ? '' : `<span class="faint small">${hint}</span>`}</div>`;
+  VF.driverMore = (k) => !!ui.more[k]; VF.driverMoreBtn = moreBtn;
 
   function ctx() {
     const u = VF.user(VF.session.userId); const d = VF.driver(u.driverId); const v = VF.driverVehicle(d.id);
@@ -115,7 +118,7 @@
       return goCard('#driver-charge', `${span} charge-card is-low beam`, 'Charge needed', VF.pill('bad', 'Action'), `
         <p>At this pace you'd reach <strong>${esc(t.dest)}</strong> with <strong data-live="arrsoc2">${Math.round(t.arriveSoc)}%</strong>, below your ${reserve}% reserve.</p>
         <button class="btn primary big glow" data-act="d-auto">${icon('bolt')}Book a charger on my route</button>
-        <p class="faint small">Checks live availability of every connector that fits your car and holds a slot for your arrival.</p>`);
+        <p class="faint small">We find a free charger that fits your car on the way and hold it for you.</p>`);
     }
     return card(`${span} charge-card is-ok`, 'Charging', VF.pill('ok', 'On track'), `
       <p class="muted">${t ? `You'll reach ${esc(t.dest)} with about <strong data-live="arrsoc2">${Math.round(t.arriveSoc)}%</strong>. No stop needed.` : 'No charge needed right now.'}</p>
@@ -187,6 +190,8 @@
     const list = VF.state.notices.filter((n) => n.driverId === d.id).slice(0, 4);
     return card(`${span}`, 'Recent updates', `<button class="link-btn" data-act="d-notices">View all</button>`, list.length ? `<ul class="feed">${list.map((n) => `<li><span class="feed-dot"></span><div><strong>${esc(n.title)}</strong><span class="muted small">${esc(n.body)}</span></div><span class="faint small nowrap">${VF.relTime(n.t)}</span></li>`).join('')}</ul>` : '<p class="muted small">Booking and charging updates appear here.</p>');
   }
+  // Shown under "Show more" on Home (driver-plus.js puts the button after the savings note).
+  VF.driverHomeMore = () => { const { d, v, m } = ctx(); if (!d.consents.telematics) return ''; return `<div class="dash">${mapCard(v, m, 'span-8')}${healthCard(v, m, 'span-4')}${updatesCard(d, 'span-12')}</div>`; };
   function pageHome() {
     const { d, v, m } = ctx();
     if (!d.consents.telematics) return disconnected(d, v, m);
@@ -197,10 +202,7 @@
       ${batteryCard(v, m, 'span-4')}
       ${tripCard(v, m, t, 'span-4')}
       ${chargeCard(v, m, t, 'span-4')}
-      ${mapCard(v, m, 'span-8')}
-      ${goCard('#driver-charge', 'span-4', 'Chargers on your route', `<button class="link-btn" data-act="d-go" data-tab="driver-charge">See all</button>`, list.length ? `<ul class="opt-list">${list.slice(0, 4).map((o) => optionRow(o, canBook, true)).join('')}</ul>` : '<p class="muted small">No compatible charger has a free slot on this route in the next 4 hours.</p>')}
-      ${healthCard(v, m, 'span-6')}
-      ${updatesCard(d, 'span-6')}
+      ${goCard('#driver-charge', 'span-12', 'Chargers on your route', `<button class="link-btn" data-act="d-go" data-tab="driver-charge">See all</button>`, list.length ? `<ul class="opt-list opt-3">${list.slice(0, 3).map((o) => optionRow(o, canBook, true)).join('')}</ul>` : '<p class="muted small">No compatible charger has a free slot on this route in the next 4 hours.</p>')}
     </div>`;
   }
 
@@ -212,12 +214,12 @@
     const incompat = VF.state.stations.filter((st) => !st.connectors.some((c) => VF.compatible(m, c.type)));
     const canBook = !['charging', 'waiting', 'stranded'].includes(v.status);
     return `<div class="dash">
-      <section class="card span-12 one-click"><div class="one-click-row"><div class="oc-icon">${icon('bolt')}</div><div class="grow"><h3>Book the best charger on my route</h3><p class="muted small">Checks every connector that fits your ${esc(v.model)} (${esc(m.ports.join(', '))}) between you and ${ev.dest ? esc(VF.PLACES[ev.dest].name) : 'nearby'}, then holds a slot for your arrival so you skip the queue.</p></div>
+      <section class="card span-12 one-click"><div class="one-click-row"><div class="oc-icon">${icon('bolt')}</div><div class="grow"><h3>Book the best charger on my route</h3><p class="muted small">We pick a free charger that fits your car${ev.dest ? ` on the way to ${esc(VF.PLACES[ev.dest].name)}` : ''} and hold it for you. No queue.</p></div>
         <button class="btn primary lg" data-act="d-auto" ${canBook ? '' : 'disabled'}>${b ? 'Find a better slot' : 'Book now'}</button></div>${autoResult()}</section>
       ${b ? chargeCard(v, m, tripInfo(v, m), 'span-12') : ''}
+      ${card('span-5', 'Or choose a charger', `<span class="faint small">Best first</span>`, (list.length ? `<ul class="opt-list">${list.slice(0, ui.more.chargeAll ? 8 : 3).map((o) => optionRow(o, canBook)).join('')}</ul>${list.length > 3 ? `<button type="button" class="link-btn d-all" data-act="d-more" data-k="chargeAll" aria-expanded="${!!ui.more.chargeAll}">${ui.more.chargeAll ? 'Show fewer' : `Show all ${Math.min(8, list.length)}`}</button>` : ''}` : '<p class="muted small">No compatible charger has a free slot on this route in the next 4 hours.</p>')
+        + (incompat.length ? `<details class="d-incompat"><summary>${incompat.length} station${incompat.length === 1 ? '' : 's'} don’t fit your car</summary><p class="muted small">Your ${esc(v.model)} uses ${esc(m.ports.join(' and '))}. These stations only have other plugs.</p><div class="chips">${incompat.map((st) => `<span class="chip">${esc(st.name)} · ${esc([...new Set(st.connectors.map((c) => c.type))].join(', '))}</span>`).join('')}</div></details>` : ''))}
       ${mapCard(v, m, 'span-7', 'Chargers near your route')}
-      ${card('span-5', 'Best options', `<span class="faint small">${ev.stats.compatible} compatible connectors</span>`, list.length ? `<ul class="opt-list">${list.slice(0, 8).map((o) => optionRow(o, canBook)).join('')}</ul>` : '<p class="muted small">No compatible charger has a free slot on this route in the next 4 hours.</p>')}
-      ${incompat.length ? card('span-12', 'Not compatible with your car', '', `<p class="muted small">Your ${esc(v.model)} uses ${esc(m.ports.join(' and '))}. These stations only have other plugs.</p><div class="chips">${incompat.map((st) => `<span class="chip">${esc(st.name)} · ${esc([...new Set(st.connectors.map((c) => c.type))].join(', '))}</span>`).join('')}</div>`) : ''}
     </div>`;
   }
 
@@ -249,12 +251,15 @@
     const connected = d.consents.telematics;
     return `<div class="dash">
       ${card('span-6', esc(v.model), `<span class="oem-badge">${esc(m.oem)}</span>`, `${VF.c && VF.c.vehicleImg ? `<div class="d-vphoto">${VF.c.vehicleImg(v.model, 'cover')}</div>` : ''}<p class="muted small">${esc(m.spec)} · ${esc(v.plate || '—')} · VIN ${esc(v.vin || '—')}</p><div class="stats-3">${stat('Battery', m.kwh + ' kWh')}${stat('Max DC', m.dc + ' kW')}${stat('Max AC', m.ac + ' kW')}</div>`)}
-      ${card('span-6', 'Connection', connected ? pill('ok', 'Connected') : pill('warn', 'Off'), `<dl class="dl"><dt>Method</dt><dd>${esc(o.method)}</dd><dt>Sign-in</dt><dd>${esc(o.auth)}</dd><dt>Linked</dt><dd>${VF.fmtDate(v.linked.at)}</dd></dl>
+      ${connected ? card('span-6', 'Right now', pill('ok', 'Connected'), `<div class="stats-3">${stat('Battery', tele.soc)}${stat('Range', tele.range)}${stat('Charging', v.status === 'charging' ? 'Yes' : 'No')}</div>
+        <p class="d-plugs">${icon('plug')}<span>Fits <strong>${esc(m.ports.join(' and '))}</strong> · ${compatCount} of ${VF.state.stations.length} stations have a plug for your car</span></p>`) : ''}
+      ${!connected || ui.more.vehicle ? card('span-6', 'Connection', connected ? pill('ok', 'Connected') : pill('warn', 'Off'), `<dl class="dl"><dt>Method</dt><dd>${esc(o.method)}</dd><dt>Sign-in</dt><dd>${esc(o.auth)}</dd><dt>Linked</dt><dd>${VF.fmtDate(v.linked.at)}</dd></dl>
         <p class="faint small">VoltFleet reads battery, range, charging state, odometer and diagnostics. Location is used on this phone for routing and arrival time, and is never sent to stations or shown to staff.</p>
-        <div class="card-actions"><button class="btn ${connected ? 'danger' : 'primary'}" data-act="d-consent" data-k="telematics" data-v="${connected ? 0 : 1}">${connected ? 'Disconnect vehicle' : 'Reconnect vehicle'}</button></div>`)}
-      ${connected ? card('span-6', 'Live vehicle data', '', `<dl class="dl">${VF.TELEMETRY_FIELDS.map(([k, label], i) => `<dt>${label}</dt><dd>${o.cov[i] ? tele[k] : `<span class="faint">Not available from ${esc(m.oem)}</span>`}${o.cov[i] === 1 ? ' <span class="faint small">(some models)</span>' : ''}</dd>`).join('')}</dl>`) : ''}
-      ${card(connected ? 'span-6' : 'span-12', 'Plugs that fit', '', `<div class="chips">${Object.keys(VF.CONNECTOR_TYPES).map((t) => `<span class="chip ${VF.compatible(m, t) ? 'yes' : 'no'}">${VF.compatible(m, t) ? icon('check') : ''}${esc(t)}</span>`).join('')}</div><p class="muted small">${compatCount} of ${VF.state.stations.length} stations on the network have a plug for your car.</p>`)}
-      ${VF.connectedAppsHTML ? VF.connectedAppsHTML(d.id) : ''}
+        <div class="card-actions"><button class="btn ${connected ? 'danger' : 'primary'}" data-act="d-consent" data-k="telematics" data-v="${connected ? 0 : 1}">${connected ? 'Disconnect vehicle' : 'Reconnect vehicle'}</button></div>`) : ''}
+      ${connected ? moreBtn('vehicle', 'Connection, all live data, plugs and apps you’ve connected') : ''}
+      ${connected && ui.more.vehicle ? card('span-6', 'Live vehicle data', '', `<dl class="dl">${VF.TELEMETRY_FIELDS.map(([k, label], i) => `<dt>${label}</dt><dd>${o.cov[i] ? tele[k] : `<span class="faint">Not available from ${esc(m.oem)}</span>`}${o.cov[i] === 1 ? ' <span class="faint small">(some models)</span>' : ''}</dd>`).join('')}</dl>`) : ''}
+      ${!connected || ui.more.vehicle ? card(connected ? 'span-6' : 'span-12', 'Plugs that fit', '', `<div class="chips">${Object.keys(VF.CONNECTOR_TYPES).map((t) => `<span class="chip ${VF.compatible(m, t) ? 'yes' : 'no'}">${VF.compatible(m, t) ? icon('check') : ''}${esc(t)}</span>`).join('')}</div><p class="muted small">${compatCount} of ${VF.state.stations.length} stations on the network have a plug for your car.</p>`) : ''}
+      ${VF.connectedAppsHTML && (!connected || ui.more.vehicle) ? VF.connectedAppsHTML(d.id) : ''}
     </div>`;
   }
 
@@ -271,15 +276,17 @@
     const opId = b ? b.operatorId : 'op1';
     return `<div class="dash">
       <section class="card span-12 banner">${icon('shield')}<div><h3>You control what leaves your car</h3><p class="muted small">Stations never see your name, phone, plate or location. Staff only see masked details, and every look is logged.</p></div></section>
-      ${card('span-7', 'Sharing', '', `<div class="toggles">${CONSENTS.map(([k, t, desc]) => `<label class="toggle"><span><strong>${t}</strong><span class="muted small">${desc}</span></span><input type="checkbox" role="switch" id="c-${k}" data-chg="d-consent-box" data-k="${k}" ${d.consents[k] ? 'checked' : ''}></label>`).join('')}</div>`)}
-      ${card('span-5', 'What a station sees', '', `<p class="muted small">Exactly this, at ${esc(VF.operator(opId).name)}${b ? ' for your current booking' : ''}:</p>
-        <dl class="dl boxed"><dt>Driver</dt><dd class="mono">${VF.pseudo(d.id, opId)}</dd><dt>Vehicle</dt><dd>${esc(v.model)}</dd><dt>Booking code</dt><dd class="mono">${b ? esc(b.code) : 'VF-····'}</dd><dt>Arrival time</dt><dd>${d.consents.shareEta ? 'Live updates' : 'Booked slot only'}</dd><dt>Battery on arrival</dt><dd>${d.consents.shareSoc ? 'Shared' : 'Not shared'}</dd><dt>Name, phone, plate, location</dt><dd>Never</dd></dl>
-        <p class="faint small">Each operator sees a different driver ID, so networks can't link your visits.</p>`)}
-      ${card('span-6', 'Your data', '', `<p class="muted small">Get a copy of everything we hold about you, or delete your account.</p>
+      ${card('span-12', 'Sharing', '', `<div class="toggles">${CONSENTS.map(([k, t, desc]) => `<label class="toggle"><span><strong>${t}</strong><span class="muted small">${desc}</span></span><input type="checkbox" role="switch" id="c-${k}" data-chg="d-consent-box" data-k="${k}" ${d.consents[k] ? 'checked' : ''}></label>`).join('')}</div>`)}
+      ${card('span-12', 'Your data', '', `<p class="muted small">Get a copy of everything we hold about you, or delete your account.</p>
         <div class="card-actions"><button class="btn" data-act="d-export" data-mode="copy">${icon('copy')}Copy my data</button><button class="btn" data-act="d-export" data-mode="dl">${icon('download')}Download</button></div>
         ${ui.confirmDelete ? `<div class="confirm-box"><strong>Delete your account?</strong><p class="small muted">Your profile, vehicle link and preferences are erased now. Billing records keep a pseudonymous ID for ${Math.max(6, Math.round(VF.state.settings.retention.sessions / 365))} years, as tax law requires, then are deleted.</p><div class="row"><button class="btn danger" data-act="d-delete-yes">Delete my account</button><button class="btn" data-act="d-delete-no">Keep it</button></div></div>` : `<button class="btn ghost danger" data-act="d-delete">${icon('trash')}Delete my account</button>`}
         <p class="faint small">Signed in as ${esc(u.name)} · ${esc(u.email)}</p>`)}
-      ${card('span-6', 'Consent history', '', `<ul class="plain-list">${d.consentLog.slice().reverse().slice(0, 8).map((l) => `<li><span class="small">${esc(l.key === 'all' ? l.value : `${(CONSENTS.find((c) => c[0] === l.key) || [0, l.key])[1]}: ${l.value ? 'on' : 'off'}`)}</span><span class="faint small nowrap">${VF.fmtStamp(l.t)}</span></li>`).join('')}</ul>`)}
+      ${moreBtn('me', 'Low-data mode, what a station sees about you, and your consent history')}
+      ${ui.more.me ? card('span-6', 'What a station sees', '', `<p class="muted small">Exactly this, at ${esc(VF.operator(opId).name)}${b ? ' for your current booking' : ''}:</p>
+        <dl class="dl boxed"><dt>Driver</dt><dd class="mono">${VF.pseudo(d.id, opId)}</dd><dt>Vehicle</dt><dd>${esc(v.model)}</dd><dt>Booking code</dt><dd class="mono">${b ? esc(b.code) : 'VF-····'}</dd><dt>Arrival time</dt><dd>${d.consents.shareEta ? 'Live updates' : 'Booked slot only'}</dd><dt>Battery on arrival</dt><dd>${d.consents.shareSoc ? 'Shared' : 'Not shared'}</dd><dt>Name, phone, plate, location</dt><dd>Never</dd></dl>
+        <p class="faint small">Each operator sees a different driver ID, so networks can't link your visits.</p>`) : ''}
+      ${ui.more.me ? `<div class="span-6">${VF.lite ? VF.lite.settingsCard() : ''}</div>` : ''}
+      ${ui.more.me ? card('span-6', 'Consent history', '', `<ul class="plain-list">${d.consentLog.slice().reverse().slice(0, 8).map((l) => `<li><span class="small">${esc(l.key === 'all' ? l.value : `${(CONSENTS.find((c) => c[0] === l.key) || [0, l.key])[1]}: ${l.value ? 'on' : 'off'}`)}</span><span class="faint small nowrap">${VF.fmtStamp(l.t)}</span></li>`).join('')}</ul>`) : ''}
     </div>`;
   }
 
@@ -391,6 +398,7 @@
       if (!opt) { VF.toast('That slot was just taken. Pick another one.'); VF.rerender(); return; }
       doBook(opt, 'manual'); ui.sheet = null; VF.rerender();
     },
+    'd-more': (el) => { const k = el.dataset.k; if (!['home', 'vehicle', 'me', 'chargeAll'].includes(k)) return; ui.more[k] = !ui.more[k]; VF.rerender(); },
     'd-cancel': (el) => { const { u } = ctx(); VF.undoable('Booking cancelled. The slot is free for others.', () => { VF.cancelBooking(el.dataset.id, u.id, 'Cancelled by driver'); VF.save(); VF.rerender(); }, { undone: 'Booking restored, your slot is held' }); },
     'd-stop': () => {
       const { d } = ctx(); const b = VF.activeBooking(d.id); if (!b) return;

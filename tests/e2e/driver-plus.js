@@ -17,6 +17,7 @@ const ok = (c, m) => console.log((c ? 'PASS ' : 'FAIL ') + m);
   let { ctx, p } = await open({ ...devices['iPhone 13'] });
   const tabs = await p.$$eval('#tabbar .tab span', (s) => s.map((x) => x.textContent));
   ok(tabs.join() === 'Home,Charge,Wallet,Bookings,Me', 'tabbar: ' + tabs.join());
+  await p.click('[data-act="d-more"][data-k="home"]'); await p.waitForTimeout(800);
   ok(!!(await p.$('.d-extras')) && (await p.textContent('.d-extras')).includes('Range today'), 'home: range today, eco score, pre-cool');
   await p.screenshot({ path: `${out}/drv2-home.png`, fullPage: true });
   await go(p, 'driver-wallet');
