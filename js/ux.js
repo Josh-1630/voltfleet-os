@@ -131,5 +131,94 @@
     }
   };
   setInterval(() => { if (document.querySelector('#view table.t td:not([data-label])')) U.labelTables(); }, 700);
-})();
+  // ---------------------------------------------------------------- phones: feel like a native app
+  // Swipe left or right to move between the tabs, pages slide in from the side you're heading, each tab remembers
+  // where you were (tap the tab you're on to go back to the top), More opens as a bottom sheet you can swipe away,
+  // and the Ask button steps aside while you scroll down. Nothing here runs on a computer screen.
+  const phone = () => window.matchMedia && window.matchMedia('(max-width: 820px)').matches;
+  const tabsNow = () => [...document.querySelectorAll('#tabbar a.tab')].map((a) => a.getAttribute('href').slice(1));
+  const buzz = () => { try { if (navigator.vibrate) navigator.vibrate(8); } catch (e) { /* not supported */ } };
+  const pos = {}; let restoreFor = null;
+  U.dir = null; // 'next' or 'back' for the next page change, so it slides in from the right side
+  U.goTab = (page, how) => {
+    const list = tabsNow(); const from = list.indexOf(VF.route()); const to = list.indexOf(page);
+    U.dir = from >= 0 && to >= 0 ? (to > from ? 'next' : 'back') : null;
+    restoreFor = page; buzz();
+    if (location.hash !== '#' + page) location.hash = page;
+    return how;
+  };
+  // Called by the shell after a page is opened: slide in, then put the scroll back where this tab was left.
+  U.entered = (view, page) => {
+    if (U.dir && phone() && !(VF.motion && VF.motion.reduced())) {
+      view.setAttribute('data-dir', U.dir);
+      clearTimeout(U.dirT); U.dirT = setTimeout(() => view.removeAttribute('data-dir'), 450);
+    }
+    U.dir = null;
+    if (restoreFor === page && pos[page] > 0) { const y = pos[page]; requestAnimationFrame(() => window.scrollTo(0, y)); }
+    restoreFor = null;
+  };
+  let lastY = window.scrollY, ticking = false;
+  window.addEventListener('scroll', () => {
+    if (ticking) return; ticking = true;
+    requestAnimationFrame(() => {
+      ticking = false; const y = window.scrollY; const r = VF.route(); if (r) pos[r] = y;
+      const b = document.body; if (!b) return;
+      b.classList.toggle('is-scrolled', y > 8);
+      if (Math.abs(y - lastY) > 6) { b.classList.toggle('scroll-down', y > lastY && y > 120); lastY = y; }
+      clearTimeout(U.idleT); U.idleT = setTimeout(() => b.classList.remove('scroll-down'), 1200); // back once you stop
+    });
+  }, { passive: true });
+  // Tab bar: remember the direction, and a tap on the tab you're already on goes back to the top.
+  document.addEventListener('click', (e) => {
+    const a = e.target.closest && e.target.closest('#tabbar a.tab'); if (!a) return;
+    const page = a.getAttribute('href').slice(1);
+    if (page === VF.route()) { e.preventDefault(); window.scrollTo({ top: 0, behavior: VF.motion && VF.motion.reduced() ? 'auto' : 'smooth' }); buzz(); return; }
+    e.preventDefault(); U.goTab(page, 'tap');
+  }, true);
 
+  // Swipe between tabs. Not on maps, charts, sliders, text fields, or anything that scrolls sideways itself.
+  const NO_SWIPE = '.lmap, .map-wrap, .leaflet-container, .chart-slot, input, textarea, select, [contenteditable], .seg, .tk-viewport, .op-st-pick, .dialog, .sheet, .d-sheet, .ai-panel, details[open] .conn-chips, [data-noswipe]';
+  const scrollsSideways = (el) => {
+    for (let n = el; n && n !== document.body; n = n.parentElement) {
+      if (n.scrollWidth > n.clientWidth + 2) { const o = getComputedStyle(n).overflowX; if (o === 'auto' || o === 'scroll') return true; }
+    }
+    return false;
+  };
+  let sw = null;
+  const blocked = () => document.body.classList.contains('map-full-open') || !!document.querySelector('.drawer-open') || (() => { const d = document.getElementById('dialog'); return !!(d && !d.hidden); })();
+  document.addEventListener('touchstart', (e) => {
+    sw = null;
+    if (!phone() || e.touches.length !== 1 || blocked()) return;
+    const t = e.target; const view = document.getElementById('view');
+    if (!view || !view.contains(t) || (t.closest && t.closest(NO_SWIPE)) || scrollsSideways(t)) return;
+    const p = e.touches[0];
+    if (p.clientX < 18 || p.clientX > window.innerWidth - 18) return; // leave the screen edges to the browser's own back gesture
+    sw = { x: p.clientX, y: p.clientY, t: Date.now() };
+  }, { passive: true });
+  document.addEventListener('touchend', (e) => {
+    if (!sw) return; const s = sw; sw = null;
+    const p = e.changedTouches[0]; const dx = p.clientX - s.x, dy = p.clientY - s.y;
+    if (Date.now() - s.t > 1000 || Math.abs(dx) < 80 || Math.abs(dx) < Math.abs(dy) * 2) return;
+    const list = tabsNow(); const i = list.indexOf(VF.route()); if (i < 0) return;
+    const j = i + (dx < 0 ? 1 : -1); if (j < 0 || j >= list.length) return;
+    U.goTab(list[j], 'swipe');
+  }, { passive: true });
+
+  // More: a bottom sheet on phones. Drag it down to close.
+  let sh = null;
+  document.addEventListener('touchstart', (e) => {
+    sh = null; if (!phone()) return;
+    const side = e.target.closest && e.target.closest('.drawer-open .sidebar'); if (!side) return;
+    if (side.scrollTop > 0 && !e.target.closest('.sb-head')) return;
+    sh = { y: e.touches[0].clientY, el: side, dy: 0 };
+  }, { passive: true });
+  document.addEventListener('touchmove', (e) => {
+    if (!sh) return; sh.dy = Math.max(0, e.touches[0].clientY - sh.y);
+    if (sh.dy > 4) { sh.el.style.transition = 'none'; sh.el.style.transform = `translateY(${sh.dy}px)`; }
+  }, { passive: true });
+  document.addEventListener('touchend', () => {
+    if (!sh) return; const s = sh; sh = null;
+    s.el.style.transition = ''; s.el.style.transform = '';
+    if (s.dy > 90 && VF.ACT['sb-close']) VF.ACT['sb-close']();
+  }, { passive: true });
+})();

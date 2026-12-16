@@ -240,6 +240,7 @@
     lastKey = app.structKey ? app.structKey(page) : page;
     drawCharts();
     window.scrollTo(0, keep ? y : 0);
+    if (!keep && VF.ux && VF.ux.entered) VF.ux.entered(view, page);
     if (fid) { const el = document.getElementById(fid); if (el) { el.focus(); if (caret != null) try { el.setSelectionRange(caret, caret); } catch (e) { /* not a text field */ } } }
     if (app.live) { const vals = app.live(page); if (vals) applyLive(vals); }
   }
