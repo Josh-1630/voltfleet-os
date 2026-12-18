@@ -180,6 +180,51 @@ const BLOCK = /supabase\.co|cartocdn|maptiler|osrm|wikipedia|wikimedia|open-mete
     await ctx.close();
   }
 
+  // ---------------------------------------------------------------- the operator's other pages, simple first
+  {
+    const { ctx, p } = await open(devices['iPhone 13'], 'operator');
+    const text = () => p.textContent('#view');
+    const folded = async (k) => !(await p.$(`#op-more-${k}`)) && await p.isVisible(`[data-act="op-more"][data-k="${k}"]`);
+    const unfold = async (k) => { await p.click(`[data-act="op-more"][data-k="${k}"]`); await p.waitForTimeout(600); return !!(await p.$(`#op-more-${k}`)); };
+    // Live
+    await go(p, 'op-live');
+    let x = await p.evaluate(() => ({ h: document.querySelector('.op-hero h2').textContent, tiles: document.querySelectorAll('.op-kpis .stat-card').length, rows: document.querySelectorAll('.op-strow').length, sts: VF.state.stations.filter((s) => s.operatorId === VF.user(VF.session.userId).operatorId).length, cards: document.querySelectorAll('.st-card').length, arr: document.querySelectorAll('.op-arr').length }));
+    ok(/chargers? (in use|are free|need)|offline/i.test(x.h), `operator live: one plain headline (${x.h})`);
+    ok(x.tiles === 4 && x.rows === x.sts && x.cards === 0 && x.arr <= 3, `operator live: four numbers, one line per station, up to 3 arrivals (${x.tiles}/${x.rows}/${x.arr})`);
+    ok(await folded('live') && !(await p.$('.ticker')) && !/RemoteStart|StartTransaction/.test(await text()), 'operator live: ticker, charger commands and OCPP folded away');
+    ok(await unfold('live') && (await p.$$('.st-card')).length === x.sts, 'operator live: Show details brings back every charger and the OCPP messages');
+    // Bookings
+    await go(p, 'op-bookings');
+    x = await p.evaluate(() => ({ h: document.querySelector('.op-st-hero h2').textContent, tiles: document.querySelectorAll('.sc-tiles .kpi').length, table: !!document.querySelector('#view table'), rows: document.querySelectorAll('.op-bk').length, rules: /Booking rules/.test(document.getElementById('view').textContent) }));
+    ok(/arriving|No bookings/.test(x.h) && x.tiles === 3, `operator bookings: a plain headline and three numbers (${x.h})`);
+    ok(!x.table && !x.rules && x.rows <= 6 && x.rows > 0, `operator bookings: a short list instead of the 11-column table (${x.rows})`);
+    ok(await p.isVisible('.op-bk [data-act="op-bcancel"]'), 'operator bookings: one Cancel button per booking');
+    ok(await unfold('bookings') && !!(await p.$('#op-more-bookings table')) && /Booking rules/.test(await text()), 'operator bookings: Show details has the full table and the booking rules');
+    // Prices
+    await go(p, 'op-pricing');
+    x = await p.evaluate(() => ({ h: document.querySelector('.op-st-hero h2').textContent, bands: document.querySelectorAll('.op-bands input[data-k="price"]').length, n: VF.operator(VF.user(VF.session.userId).operatorId).pricing.bands.length, smart: !!document.getElementById('op-more-pricing'), jargon: /SetChargingProfile|OCPP/.test(document.getElementById('view').textContent) }));
+    ok(/per kWh/.test(x.h), `operator prices: the price right now first (${x.h})`);
+    ok(x.bands === x.n && !x.smart && !x.jargon, 'operator prices: one price box per time of day; the rest folded away');
+    const band0 = await p.evaluate(() => VF.operator(VF.user(VF.session.userId).operatorId).pricing.bands[0].price);
+    await p.fill('#bs-price-0', String(band0 + 0.1)); await p.dispatchEvent('#bs-price-0', 'change'); await p.waitForTimeout(400);
+    ok(await p.evaluate((v) => Math.abs(VF.operator(VF.user(VF.session.userId).operatorId).pricing.bands[0].price - v) < 1e-9, band0 + 0.1), 'operator prices: changing a price box saves it');
+    await p.evaluate((v) => { VF.operator(VF.user(VF.session.userId).operatorId).pricing.bands[0].price = v; VF.save(); }, band0);
+    ok(await unfold('pricing') && !!(await p.$('#op-more-pricing [data-chg="op-cap"]')), 'operator prices: Show details has band hours, fees and grid limits');
+    // Reports
+    await go(p, 'op-reports');
+    x = await p.evaluate(() => ({ h: document.querySelector('.op-st-hero h2').textContent, tiles: document.querySelectorAll('.sc-tiles .kpi').length, charts: document.querySelectorAll('#view [data-chart]').length, table: !!document.querySelector('#view table') }));
+    ok(/You earned GHS/.test(x.h) && x.tiles === 3 && !x.charts && !x.table, `operator reports: what you earned, three numbers, no charts or tables up front (${x.h})`);
+    ok(await unfold('reports') && (await p.$$('#op-more-reports [data-chart]')).length === 2, 'operator reports: Show details has the charts and the table');
+    // Alerts
+    await go(p, 'op-alerts');
+    x = await p.evaluate(() => ({ h: document.querySelector('.op-st-hero h2').textContent, log: !!document.querySelector('[data-live="op-log2"]'), open: VF.state.alerts.filter((a) => a.scope === VF.user(VF.session.userId).operatorId && !a.resolved).length, items: document.querySelectorAll('#view .alert-item').length, title: (document.querySelector('h1') || {}).textContent || '' }));
+    ok(/needs? you/.test(x.h) && x.items === x.open && !x.log, `operator alerts: only what needs you; the OCPP log folded away (${x.h})`);
+    ok(/^Alerts$/.test(x.title.trim()), `operator alerts: short title (${x.title.trim()})`);
+    ok(await unfold('alerts') && !!(await p.$('[data-live="op-log2"]')), 'operator alerts: Show details has resolved alerts and the OCPP log');
+    ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'operator pages: no sideways scroll on a phone');
+    await ctx.close();
+  }
+
   // ---------------------------------------------------------------- driver app, simple first
   {
     const { ctx, p } = await open(devices['iPhone 13'], 'driver');

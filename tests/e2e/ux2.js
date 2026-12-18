@@ -101,6 +101,7 @@ const BLOCK = /supabase\.co|cartocdn|maptiler|osrm|wikipedia|wikimedia|open-mete
   // ---------------------------------------------------------------- tables as cards on phones
   for (const [role, page] of [['operator', 'op-bookings'], ['admin', 'ad-users'], ['operator', 'op-reports']]) {
     const { ctx, p } = await open(phone, role);
+    await p.evaluate(() => { if (VF.ui.operator) Object.assign(VF.ui.operator.more, { bookings: true, reports: true }); });
     await go(p, page);
     const t = await p.evaluate(() => {
       const tb = [...document.querySelectorAll('#view table.t')].find((x) => !x.classList.contains('matrix') && !x.classList.contains('access') && x.querySelector('tbody tr td'));
@@ -114,6 +115,7 @@ const BLOCK = /supabase\.co|cartocdn|maptiler|osrm|wikipedia|wikimedia|open-mete
   }
   { // the same tables stay tables on desktop
     const { ctx, p } = await open({ viewport: { width: 1366, height: 860 } }, 'operator');
+    await p.evaluate(() => { VF.ui.operator.more.bookings = true; });
     await go(p, 'op-bookings');
     ok(await p.evaluate(() => getComputedStyle(document.querySelector('#view table.t tbody td')).display === 'table-cell'), 'desktop: tables unchanged');
     await ctx.close();

@@ -68,7 +68,7 @@ const ok = (c, m) => console.log((c ? 'PASS ' : 'FAIL ') + m);
   const as = async (role) => { await p.evaluate(() => { try { VF.signOut(); } catch (e) {} }); await p.waitForTimeout(400); await p.click(`[data-role="${role}"]`); await p.click('.demo-acct:not([disabled])'); await p.waitForTimeout(1500); };
   await as('operator');
   const opHome = async () => { await p.evaluate(() => { location.hash = 'op-live'; }); await p.waitForTimeout(700); };
-  for (const [label, page] of [['Available', 'op-stations'], ['Charging now', 'op-stations'], ['Upcoming bookings', 'op-bookings'], ['Faulted', 'op-alerts']]) {
+  for (const [label, page] of [['Available', 'op-stations'], ['Charging now', 'op-stations'], ['Upcoming bookings', 'op-bookings'], ['Need attention', 'op-alerts']]) {
     await opHome(); await p.locator('a.stat-card.kpi', { hasText: label }).first().click(); await p.waitForTimeout(600);
     ok((await route()) === page, `operator tile “${label}” opens ${page} → ${await route()}`);
   }
@@ -77,15 +77,17 @@ const ok = (c, m) => console.log((c ? 'PASS ' : 'FAIL ') + m);
     ok((await route()) === page, `operator hero “${label}” opens ${page}`);
   }
   for (const [title, page] of [['Arriving in the next 4 hours', 'op-bookings'], ['OCPP messages', 'op-alerts']]) {
+    await p.evaluate(() => { VF.ui.operator.more.live = true; });
     await opHome(); await p.locator('.card-go a.card-link', { hasText: title }).click(); await p.waitForTimeout(600);
     ok((await route()) === page, `operator panel “${title}” opens ${page}`);
   }
   await opHome();
   const st2 = await p.evaluate(() => { const c = document.querySelectorAll('[data-op-station]')[1]; return c ? c.dataset.opStation : null; });
-  const stCard = p.locator(`[data-op-station="${st2}"]`);
-  await clickIn(stCard, (r) => ({ x: r.w - 30, y: 70 }));
+  const stCard = p.locator(`[data-op-station="${st2}"]`).first();
+  await clickIn(stCard, (r) => ({ x: r.w - 30, y: Math.min(70, r.h - 12) }));
   await p.waitForTimeout(600);
   ok((await route()) === 'op-stations' && (await p.evaluate(() => VF.ui.operator ? VF.ui.operator.station : null)) === st2, `clicking a station card opens Stations with that station selected (${st2})`);
+  await p.evaluate(() => { VF.ui.operator.more.live = true; });
   await opHome(); const btn = p.locator('[data-op-station] [data-act]:not([data-act="op-open"])').first();
   if (await btn.count()) { const r0 = await route(); for (let i = 0; i < 4; i++) { try { await btn.evaluate((b) => b.click(), null, { timeout: 3000 }); break; } catch (e) { await p.waitForTimeout(300); } } await p.waitForTimeout(500); const r1 = await route(); await p.keyboard.press('Escape'); ok(r1 === 'op-live', 'a connector button inside a station card runs its own action and doesn’t leave the page (' + r0 + ' → ' + r1 + ')'); }
   // ================================================================ admin: Platform overview

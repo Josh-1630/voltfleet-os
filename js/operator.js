@@ -5,7 +5,7 @@
 (function () {
   const { esc, clamp, sum, fmt, icon, pill } = VF;
   const MIN = VF.MIN, HOUR = VF.HOUR, DAY = VF.DAY;
-  const ui = VF.ui.operator = { station: null, bookTab: 'upcoming', logStation: 'all', repDays: 30, seen: null, seenOp: null };
+  const ui = VF.ui.operator = { station: null, bookTab: 'upcoming', logStation: 'all', repDays: 30, seen: null, seenOp: null, more: {} };
 
   const me = () => VF.user(VF.session.userId);
   const opId = () => me().operatorId;
@@ -66,23 +66,16 @@
   // ---------------------------------------------------------------- live tiles (numbers glide, graphics update in place)
   function kpiData() {
     const sts = myStations(); const conns = sts.flatMap((s) => s.connectors);
-    const t = VF.todayStats(mine); const n = (st) => conns.filter((c) => c.status === st).length;
+    const n = (st) => conns.filter((c) => c.status === st).length;
     const load = sum(sts, stationLoad); const cap = sum(sts, (st) => st.capKw);
     const books = VF.state.bookings.filter((b) => mine(b.stationId) && b.status === 'confirmed');
     const now = VF.now(); const perHour = [0, 1, 2, 3].map((h) => books.filter((b) => b.start >= now + h * HOUR && b.start < now + (h + 1) * HOUR).length);
-    // Today hour by hour, from completed sessions: energy per hour and revenue building up.
-    const day0 = VF.startOfDay(now); const hrs = Math.max(2, Math.floor((now - day0) / HOUR) + 1);
-    const done = VF.state.sessions.filter((x) => mine(x.stationId) && x.end >= day0);
-    const series = Array.from({ length: hrs }, (_, h) => sum(done.filter((x) => x.end >= day0 + h * HOUR && x.end < day0 + (h + 1) * HOUR), (x) => x.kwh));
-    let acc = 0; const cum = Array.from({ length: hrs }, (_, h) => (acc += sum(done.filter((x) => x.end >= day0 + h * HOUR && x.end < day0 + (h + 1) * HOUR), (x) => x.cost)));
     const bad = n('Faulted') + n('Unavailable');
     return [
       { href: '#op-stations', icon: 'plug', label: 'Available', value: String(n('Available')), unit: `/ ${conns.length}`, hint: 'connectors free now', viz: { dots: conns.map((c) => (c.status === 'Available' ? 'on' : c.status === 'Charging' ? 'chg' : c.status === 'Faulted' || c.status === 'Unavailable' ? 'bad' : c.status === 'Reserved' ? 'res' : '')) } },
       { href: '#op-stations', icon: 'bolt', label: 'Charging now', value: String(n('Charging')), hint: `${fmt.n(load)} kW of ${fmt.n(cap)} kW`, viz: { ring: conns.length ? n('Charging') / conns.length * 100 : 0, tone: 'mint' } },
       { href: '#op-bookings', icon: 'calendar', label: 'Upcoming bookings', value: String(books.length), hint: `${n('Reserved')} connector${n('Reserved') === 1 ? '' : 's'} held now`, viz: { bars: perHour } },
-      { href: '#op-alerts', icon: 'warn', label: 'Faulted', value: String(bad), hint: n('Faulted') ? 'needs attention' : 'all healthy', tone: n('Faulted') ? 'bad' : 'ok', viz: { ring: conns.length ? (conns.length - bad) / conns.length * 100 : 100, tone: bad ? 'warn' : 'teal' } },
-      { icon: 'zap', label: 'Energy today', value: fmt.n(t.kwh), unit: 'kWh', hint: `${t.sessions} sessions · per hour`, viz: { spark: series, tone: 'mint' } },
-      { icon: 'chart', label: 'Revenue today', value: fmt.money(t.revenue, 0), hint: 'incl. live sessions · building up', viz: { spark: cum, tone: 'teal' } },
+      { href: '#op-alerts', icon: 'warn', label: 'Need attention', value: String(bad), hint: n('Faulted') ? 'faulted or turned off' : 'all healthy', tone: n('Faulted') ? 'bad' : 'ok', viz: { ring: conns.length ? (conns.length - bad) / conns.length * 100 : 100, tone: bad ? 'warn' : 'teal' } },
     ];
   }
   const dotsHTML = (d) => d.map((c) => `<i class="${c}"></i>`).join('');
@@ -126,7 +119,7 @@
     }).join('');
     return `<section class="hero-live op-hero beam">
       <div class="hl-grid" aria-hidden="true"></div>
-      <div class="hl-head"><div><span class="hl-live"><i></i>Live · ${esc(op().name)}</span><h2>Network live</h2><p>Every connector, every kilowatt, right now.</p></div>
+      <div class="hl-head"><div><span class="hl-live"><i></i>Live · ${esc(op().name)}</span><h2>${liveHeadline()}</h2><p>${liveSub()}</p></div>
         <div class="op-util">${VF.c.ring(n.cap ? n.load / n.cap * 100 : 0, 'mint', 'op-util-ring', 'Network load')}<span><b data-live="op-util" data-tween>${Math.round(n.cap ? n.load / n.cap * 100 : 0)}%</b><small>of grid capacity</small></span></div></div>
       <svg class="flow op-flow" viewBox="0 0 1000 ${H}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Energy flowing from the grid to each station">
         <defs><linearGradient id="fl-g" x1="0" x2="1"><stop offset="0" stop-color="#5EEAD4" stop-opacity=".15"/><stop offset=".5" stop-color="#5EEAD4" stop-opacity=".7"/><stop offset="1" stop-color="#A3E635" stop-opacity=".3"/></linearGradient></defs>
@@ -139,6 +132,16 @@
         <a href="#op-reports"><span>Revenue today</span><b data-live="op-hrev" data-tween>${fmt.money(n.revenue, 0)}</b><small>incl. live sessions</small></a>
       </div>
     </section>`;
+  }
+  function liveHeadline() {
+    const x = netSummary();
+    if (x.off) return `${plural(x.off, 'station is', 'stations are')} offline`;
+    if (x.faulted) return `${plural(x.faulted, 'charger needs', 'chargers need')} attention`;
+    return x.charging ? `${x.charging} of ${x.conns.length} chargers in use` : `All ${x.conns.length} chargers are free`;
+  }
+  function liveSub() {
+    const x = netSummary();
+    return `${x.arriving ? `${plural(x.arriving, 'booking')} arriving in the next 4 hours` : 'No bookings in the next 4 hours'} · ${x.free} free now`;
   }
   function heroValues(v) {
     const n = heroNumbers();
@@ -165,22 +168,59 @@
       <div class="right"><div class="num strong">${VF.fmtTime(b.start)}</div><div class="small muted">ETA <span data-live="bk-${b.id}">${bookingEta(b)}</span> · ${bookingSoc(b)}</div></div></li>`;
   }
 
+
+  // ---------------------------------------------------------------- simple first: one plain headline, a few numbers, the rest behind Show more
+  function plainHero(eyebrow, headline, sub, warn) {
+    return `<section class="card op-st-hero${warn ? ' is-warn' : ''}"><div class="op-st-top"><span class="eyebrow">${eyebrow}</span></div><h2>${headline}</h2>${sub ? `<p>${sub}</p>` : ''}</section>`;
+  }
+  function opMore(k, hint) {
+    const open = !!ui.more[k];
+    return `<div class="op-more"><button type="button" class="btn sc-details-btn" data-act="op-more" data-k="${k}" aria-controls="op-more-${k}" aria-expanded="${open}">${icon('sliders')}${open ? 'Hide details' : 'Show details'}</button>${open ? '' : `<span class="faint small">${hint}</span>`}</div>`;
+  }
+  const plural = (n, one, many) => `${n} ${n === 1 ? one : (many || one + 's')}`;
+  function netSummary() {
+    const sts = myStations(); const conns = sts.flatMap((st) => st.connectors);
+    const charging = conns.filter((c) => c.session && c.status === 'Charging').length;
+    const faulted = conns.filter((c) => c.status === 'Faulted').length;
+    const off = sts.filter((st) => st.status !== 'online').length;
+    const free = conns.filter((c) => c.status === 'Available').length;
+    return { sts, conns, charging, faulted, off, free, arriving: upcoming(4).length };
+  }
+  function stationRow(st) {
+    const cs = st.connectors; const ch = cs.filter((c) => c.session && c.status === 'Charging').length;
+    const bad = cs.filter((c) => c.status === 'Faulted').length; const free = cs.filter((c) => c.status === 'Available').length;
+    const load = stationLoad(st);
+    const tag = st.status !== 'online' ? pill('warn', 'Offline') : bad ? pill('bad', `${bad} need${bad === 1 ? 's' : ''} attention`) : free ? pill('ok', `${free} free`) : pill('charge', 'All in use');
+    return `<li class="op-strow card-go"${VF.c.goPanel('#op-stations')} data-op-station="${st.id}"><div class="op-strow-top"><button class="link-btn" data-act="op-open" data-id="${st.id}"><strong>${esc(st.name)}</strong></button>${tag}</div>
+      <div class="small muted">${ch} of ${cs.length} chargers in use · <span data-live="${st.id}-load">${fmt.n(load)}</span> of ${st.capKw} kW</div>
+      <div class="st-meter${load > 0 ? ' on' : ''}"><i data-live="${st.id}-meter" style="width:${Math.min(100, load / st.capKw * 100).toFixed(1)}%"></i></div></li>`;
+  }
+  function arrivingItem(b) {
+    const st = VF.station(b.stationId); const c = VF.connector(b.connectorId);
+    return `<li class="op-arr"><span class="op-arr-t num">${VF.fmtTime(b.start)}</span><div><strong>${esc(b.model)}</strong><span class="small muted">${esc(st.name)} ${esc(c.label)} · <span class="mono">${esc(b.code)}</span></span></div><span class="small muted op-arr-eta">${VF.consent(b.driverId, 'shareEta') ? `Arrives <span data-live="bk-${b.id}">${bookingEta(b)}</span>` : 'Arrival time not shared'}</span></li>`;
+  }
+
+  // Live, simple first: a plain headline, four numbers, each station on one line and who is arriving next.
+  // The ticker, every charger with its commands and the OCPP messages sit behind "Show details".
   function pageLive() {
-    const up = upcoming(4);
+    const up = upcoming(4); const open = ui.more.live;
     return `<div class="aurora" aria-hidden="true"><i></i><i></i><i></i></div>
       ${heroLive()}
-      ${tickerHTML()}
       <section class="stat-grid kpi-grid op-kpis">${kpis()}</section>
-      <div class="grid g-main">
+      <div class="grid g-main op-live-main">
+        <section class="panel"><div class="panel-head"><div><h2>Your stations</h2><div class="sub">Tap one to see its chargers</div></div></div>
+          <ul class="op-strows">${myStations().map(stationRow).join('')}</ul></section>
+        <section class="panel card-go"${VF.c.goPanel('#op-bookings')}><div class="panel-head"><div><h2>${VF.c.goTitle('#op-bookings', 'Arriving in the next 4 hours')}</h2><div class="sub">Their chargers are held, so walk-ins can't take them</div></div></div>
+          <div class="panel-body">${up.length ? `<ul class="op-arrs">${up.slice(0, 3).map(arrivingItem).join('')}</ul>${up.length > 3 ? `<a class="link-btn op-arr-more" href="#op-bookings">See all ${up.length}</a>` : ''}` : '<div class="empty">No bookings in the next 4 hours.</div>'}</div></section>
+      </div>
+      ${opMore('live', 'Live activity, every charger with its commands, and the OCPP messages')}
+      ${open ? `<div id="op-more-live" class="stack">
+        ${tickerHTML()}
         <div class="st-grid">${myStations().map(stationCard).join('')}</div>
-        <div class="stack">
-          <section class="panel card-go"${VF.c.goPanel('#op-bookings')}><div class="panel-head"><div><h2>${VF.c.goTitle('#op-bookings', 'Arriving in the next 4 hours')}</h2><div class="sub">Slots are held for these drivers; walk-ins can't take them</div></div></div>
-            <div class="panel-body">${up.length ? `<ul class="plain-list">${up.slice(0, 10).map(bookingItem).join('')}</ul>` : '<div class="empty">No bookings in the next 4 hours.</div>'}</div></section>
-          <section class="panel card-go"${VF.c.goPanel('#op-alerts')}><div class="panel-head"><div><h2>${VF.c.goTitle('#op-alerts', 'OCPP messages')}</h2><div class="sub">Live traffic between your chargers and VoltFleet</div></div></div>
-            <div class="panel-body log" data-live="op-log">${ocppList('all')}</div></section>
-          <p class="faint small">${icon('lock')} Drivers appear as IDs unique to ${esc(op().name)}. Battery % before arrival and live ETA show only when the driver shares them. Battery % while charging comes from your DC chargers.</p>
-        </div>
-      </div>`;
+        <section class="panel card-go"${VF.c.goPanel('#op-alerts')}><div class="panel-head"><div><h2>${VF.c.goTitle('#op-alerts', 'OCPP messages')}</h2><div class="sub">Live traffic between your chargers and VoltFleet</div></div></div>
+          <div class="panel-body log" data-live="op-log">${ocppList('all')}</div></section>
+      </div>` : ''}
+      <p class="faint small">${icon('lock')} Drivers appear as IDs unique to ${esc(op().name)}. Battery % and arrival time show only when the driver shares them.</p>`;
   }
 
   // Stations, simple first: one plain line on how the site is doing, three numbers, and a tile per charger with the one
@@ -275,6 +315,8 @@
     slot.innerHTML = VF.timeline(rows, items, t0, t1, Math.max(320, slot.clientWidth || 640), now);
   }
 
+  // Bookings, simple first: who is coming and when, with one Cancel button each.
+  // The full table (driver IDs, estimates, sources) and the booking rules sit behind "Show details".
   function pageBookings() {
     const now = VF.now();
     const all = VF.state.bookings.filter((b) => mine(b.stationId));
@@ -284,25 +326,48 @@
     const day0 = VF.startOfDay(now);
     const todays = all.filter((b) => b.start >= day0);
     const noShow = todays.filter((b) => b.status === 'no-show').length;
-    return `<section class="kpis">${[
-      VF.kpi('Upcoming', all.filter(tabs.upcoming).length, '', 'held slots'),
-      VF.kpi('Charging now', all.filter(tabs.active).length, '', 'booked sessions'),
-      VF.kpi('Booked today', todays.length, '', `${todays.filter((b) => b.source === 'auto').length} via one-tap`),
-      VF.kpi('No-shows today', noShow, '', `${fmt.money(noShow * p.noShowFee, 0)} in fees`, noShow ? 'bad' : ''),
-    ].join('')}</section>
-    <section class="panel"><div class="panel-head"><div class="seg" role="group">${[['upcoming', 'Upcoming'], ['active', 'Charging'], ['past', 'Past'], ['all', 'All']].map(([k, l]) => `<button type="button" data-act="op-btab" data-k="${k}" aria-pressed="${ui.bookTab === k}">${l}</button>`).join('')}</div><span class="faint small">Driver IDs are unique to ${esc(op().name)}</span></div>
-      <div class="table-wrap"><table class="t"><thead><tr><th>Code</th><th>Driver</th><th>Vehicle</th><th>Station</th><th>Slot</th><th>ETA</th><th class="r">Battery on arrival</th><th class="r">Est. energy</th><th class="r">Est. revenue</th><th>Source</th><th>Status</th><th></th></tr></thead><tbody>
-      ${list.map((b) => { const st = VF.station(b.stationId); const c = VF.connector(b.connectorId); return `<tr><td class="mono strong">${esc(b.code)}</td><td class="mono small">${esc(who(b.driverId))}</td><td>${esc(b.model)}</td><td>${esc(st.name)} <span class="faint">${esc(c.label)}</span></td><td class="num">${VF.fmtDayTime(b.start)}–${VF.fmtTime(b.end)}</td><td class="num">${b.status === 'confirmed' ? bookingEta(b) : '—'}</td><td class="r num">${b.status === 'confirmed' ? bookingSoc(b) : '—'}</td><td class="r num">${fmt.kwh(b.actualKwh != null ? b.actualKwh : b.estKwh)}</td><td class="r num">${fmt.money(b.actualCost != null ? b.actualCost : b.estCost)}</td><td>${b.source === 'auto' ? 'One-tap' : 'Manual'}</td><td>${VF.bookingPill(b)}</td><td>${b.status === 'confirmed' ? `<button class="btn small ghost danger" data-act="op-bcancel" data-id="${b.id}">Cancel</button>` : ''}</td></tr>`; }).join('') || '<tr><td colspan="12" class="empty">No bookings here.</td></tr>'}
+    const soon = upcoming(4).length; const charging = all.filter(tabs.active).length;
+    const open = ui.more.bookings; const showAll = ui.more.bookAll; const short = list.slice(0, showAll ? 60 : 6);
+    const row = (b) => { const st = VF.station(b.stationId); const c = VF.connector(b.connectorId); return `<li class="op-bk"><div class="op-bk-when"><strong class="num">${VF.fmtTime(b.start)}</strong><span class="small muted">${VF.fmtDate(b.start)}</span></div>
+      <div class="op-bk-what"><strong>${esc(b.model)}</strong><span class="small muted">${esc(st.name)} ${esc(c.label)} · <span class="mono">${esc(b.code)}</span></span>${b.status === 'confirmed' ? `<span class="small muted">${VF.consent(b.driverId, 'shareEta') ? `Arrives ${bookingEta(b)}` : 'Arrival time not shared'}${VF.consent(b.driverId, 'shareSoc') ? ` · battery ${bookingSoc(b)} on arrival` : ''}</span>` : ''}</div>
+      <div class="op-bk-end">${VF.bookingPill(b)}${b.status === 'confirmed' ? `<button class="btn small ghost danger" data-act="op-bcancel" data-id="${b.id}">Cancel</button>` : b.actualCost != null ? `<span class="num small">${fmt.money(b.actualCost)}</span>` : ''}</div></li>`; };
+    const seg = (keys) => `<div class="seg" role="group" aria-label="Show">${keys.map(([k, l]) => `<button type="button" data-act="op-btab" data-k="${k}" aria-pressed="${ui.bookTab === k}">${l}</button>`).join('')}</div>`;
+    return `${plainHero(`${icon('calendar')}Bookings`, soon ? `${plural(soon, 'car')} arriving in the next 4 hours` : 'No bookings in the next 4 hours', `${charging} booked car${charging === 1 ? '' : 's'} charging now · ${plural(todays.length, 'booking')} today`)}
+    <section class="stat-grid sc-tiles">
+      ${VF.kpi('Coming up', all.filter(tabs.upcoming).length, '', 'chargers held for them')}
+      ${VF.kpi('Booked today', todays.length, '', `${todays.filter((b) => b.source === 'auto').length} with one tap`)}
+      ${VF.kpi('No-shows today', noShow, '', noShow ? `${fmt.money(noShow * p.noShowFee, 0)} in fees` : 'everyone came', noShow ? 'bad' : '')}
+    </section>
+    <section class="panel"><div class="panel-head">${seg([['upcoming', 'Coming up'], ['active', 'Charging'], ['past', 'Past']])}</div>
+      ${short.length ? `<ul class="op-bks">${short.map(row).join('')}</ul>${list.length > 6 ? `<div class="op-bk-all"><button type="button" class="link-btn" data-act="op-more" data-k="bookAll" aria-expanded="${!!showAll}">${showAll ? 'Show fewer' : `Show all ${list.length}`}</button></div>` : ''}` : '<div class="empty">No bookings here.</div>'}</section>
+    ${opMore('bookings', 'Full table with driver IDs and estimates, and your booking rules')}
+    ${open ? `<div id="op-more-bookings" class="stack">
+    <section class="panel"><div class="panel-head">${seg([['upcoming', 'Upcoming'], ['active', 'Charging'], ['past', 'Past'], ['all', 'All']])}<span class="faint small">Driver IDs are unique to ${esc(op().name)}</span></div>
+      <div class="table-wrap"><table class="t"><thead><tr><th>Code</th><th>Driver</th><th>Vehicle</th><th>Station</th><th>Slot</th><th>ETA</th><th class="r">Battery on arrival</th><th class="r">Est. energy</th><th class="r">Est. revenue</th><th>Source</th><th>Status</th></tr></thead><tbody>
+      ${list.map((b) => { const st = VF.station(b.stationId); const c = VF.connector(b.connectorId); return `<tr><td class="mono strong">${esc(b.code)}</td><td class="mono small">${esc(who(b.driverId))}</td><td>${esc(b.model)}</td><td>${esc(st.name)} <span class="faint">${esc(c.label)}</span></td><td class="num">${VF.fmtDayTime(b.start)}–${VF.fmtTime(b.end)}</td><td class="num">${b.status === 'confirmed' ? bookingEta(b) : '—'}</td><td class="r num">${b.status === 'confirmed' ? bookingSoc(b) : '—'}</td><td class="r num">${fmt.kwh(b.actualKwh != null ? b.actualKwh : b.estKwh)}</td><td class="r num">${fmt.money(b.actualCost != null ? b.actualCost : b.estCost)}</td><td>${b.source === 'auto' ? 'One-tap' : 'Manual'}</td><td>${VF.bookingPill(b)}</td></tr>`; }).join('') || '<tr><td colspan="11" class="empty">No bookings here.</td></tr>'}
       </tbody></table></div></section>
     <section class="panel"><div class="panel-head"><div><h2>Booking rules</h2><div class="sub">Apply to all ${esc(op().name)} stations</div></div></div>
       <div class="panel-body form-grid">
         ${[['graceMin', 'Hold after slot start (min)'], ['maxBookingMin', 'Longest slot (min)'], ['bookableShare', 'Bookable connectors (%)'], ['bookingFee', `Booking fee (${VF.state.settings.currency})`], ['noShowFee', `No-show fee (${VF.state.settings.currency})`]].map(([k, l]) => `<label class="field"><span>${l}</span><input class="input" id="p-${k}" type="number" min="0" step="${k.includes('Fee') ? '0.5' : '1'}" value="${p[k]}" data-chg="op-price" data-k="${k}"></label>`).join('')}
-      </div></section>`;
+      </div></section></div>` : ''}`;
   }
 
+  // Pricing, simple first: the price drivers pay right now, one price box per time of day, and how close each site is to
+  // its grid limit. Band hours, the DC premium, idle fees and the smart-charging settings sit behind "Show details".
+  function bandAt(t) { const h = new Date(t).getHours(); return op().pricing.bands.find((b) => (b.from <= b.to ? h >= b.from && h < b.to : h >= b.from || h < b.to)); }
+  const hh = (h) => String(h % 24).padStart(2, '0') + ':00';
   function pagePricing() {
-    const p = op().pricing; const now = VF.now();
-    return `<section class="panel"><div class="panel-head"><div><h2>Energy prices</h2><div class="sub">Per kWh, by time of day, in ${esc(VF.state.settings.currency)}. Drivers see the price before they book.</div></div><div class="price-now">Now: <strong>${fmt.money(VF.priceAt(opId(), now, 'Type 2'))}</strong> AC · <strong>${fmt.money(VF.priceAt(opId(), now, 'CCS2'))}</strong> DC</div></div>
+    const p = op().pricing; const now = VF.now(); const cur = bandAt(now); const open = ui.more.pricing;
+    const strip = Array.from({ length: 24 }, (_, h) => { const i = p.bands.findIndex((b) => (b.from <= b.to ? h >= b.from && h < b.to : h >= b.from || h < b.to)); return `<i class="b${Math.max(0, i) % 4}${h === new Date(now).getHours() ? ' now' : ''}" title="${hh(h)}"></i>`; }).join('');
+    return `${plainHero(`${icon('tag')}Price now${cur ? ` · ${esc(cur.name)}` : ''}`, `${fmt.money(VF.priceAt(opId(), now, 'Type 2'))} per kWh`, `DC fast charging ${fmt.money(VF.priceAt(opId(), now, 'CCS2'))} per kWh · drivers see the price before they book`)}
+      <section class="panel"><div class="panel-head"><div><h2>Prices by time of day</h2><div class="sub">Per kWh in ${esc(VF.state.settings.currency)}. Changes apply to new bookings.</div></div></div>
+        <div class="panel-body"><div class="op-day" aria-hidden="true">${strip}</div><div class="op-day-axis faint small"><span>00:00</span><span>06:00</span><span>12:00</span><span>18:00</span><span>24:00</span></div>
+          <ul class="op-bands">${p.bands.map((b, i) => `<li><span class="op-band-dot b${i % 4}"></span><div><strong>${esc(b.name)}</strong><span class="small muted">${hh(b.from)}–${hh(b.to)}</span></div><label class="op-band-price"><span class="sr-only">${esc(b.name)} price per kWh</span><span class="cur" aria-hidden="true">${esc(VF.state.settings.currency)}</span><input class="input" id="bs-price-${i}" type="number" min="0" step="0.05" inputmode="decimal" value="${b.price}" data-chg="op-band" data-i="${i}" data-k="price"></label></li>`).join('')}</ul></div></section>
+      <section class="panel"><div class="panel-head"><div><h2>Grid limits</h2><div class="sub">VoltFleet keeps each site under its limit by sharing power between cars</div></div></div>
+        <ul class="op-strows">${myStations().map((st) => { const l = stationLoad(st); return `<li class="op-strow"><div class="op-strow-top"><strong>${esc(st.name)}</strong><span class="small muted num"><span data-live="${st.id}-load">${fmt.n(l)}</span> of ${st.capKw} kW</span></div><div class="st-meter${l > 0 ? ' on' : ''}"><i data-live="${st.id}-meter" style="width:${Math.min(100, l / st.capKw * 100).toFixed(1)}%"></i></div><div class="small muted">${st.lb === 'priority' ? 'Booked drivers get full power first' : 'Every car gets an equal share'}</div></li>`; }).join('')}</ul></section>
+      ${opMore('pricing', 'Band names and hours, DC premium, idle fees, grid limits and how power is shared')}
+      ${open ? `<div id="op-more-pricing" class="stack">
+      <section class="panel"><div class="panel-head"><div><h2>Energy prices</h2><div class="sub">Per kWh, by time of day, in ${esc(VF.state.settings.currency)}. Drivers see the price before they book.</div></div></div>
       <div class="panel-body stack">${p.bands.map((b, i) => `<div class="tariff-row"><label class="field"><span>Band</span><input class="input" id="b-name-${i}" value="${esc(b.name)}" data-chg="op-band" data-i="${i}" data-k="name"></label><label class="field"><span>From (hour)</span><input class="input" id="b-from-${i}" type="number" min="0" max="23" value="${b.from}" data-chg="op-band" data-i="${i}" data-k="from"></label><label class="field"><span>To (hour)</span><input class="input" id="b-to-${i}" type="number" min="0" max="24" value="${b.to}" data-chg="op-band" data-i="${i}" data-k="to"></label><label class="field"><span>Price per kWh</span><input class="input" id="b-price-${i}" type="number" min="0" step="0.05" value="${b.price}" data-chg="op-band" data-i="${i}" data-k="price"></label></div>`).join('')}
         <div class="form-grid">${[['dcPremium', 'DC fast-charging premium per kWh'], ['idleFeePerMin', 'Idle fee per minute after charging'], ['idleGraceMin', 'Idle grace (min)']].map(([k, l]) => `<label class="field"><span>${l}</span><input class="input" id="p-${k}" type="number" min="0" step="0.05" value="${p[k]}" data-chg="op-price" data-k="${k}"></label>`).join('')}</div></div></section>
       <section class="panel"><div class="panel-head"><div><h2>Smart charging</h2><div class="sub">Keeps each site under its grid connection limit by adjusting power per session (OCPP SetChargingProfile)</div></div></div>
@@ -310,10 +375,30 @@
         ${myStations().map((st) => `<tr><td class="strong">${esc(st.name)}</td><td class="small">${st.connectors.map((c) => `${c.type} ${c.kw}`).join(' · ')}</td><td class="r num">${fmt.n(sum(st.connectors, (c) => c.kw))} kW</td><td><input class="input" style="width:96px" id="cap-${st.id}" type="number" min="10" step="10" value="${st.capKw}" data-chg="op-cap" data-id="${st.id}"></td>
           <td><select class="select" id="lb-${st.id}" data-chg="op-lb" data-id="${st.id}"><option value="priority" ${st.lb === 'priority' ? 'selected' : ''}>Booked sessions first</option><option value="equal" ${st.lb === 'equal' ? 'selected' : ''}>Share equally</option></select></td><td class="r num" data-live="${st.id}-load">${fmt.n(stationLoad(st))}</td></tr>`).join('')}
         </tbody></table></div>
-        <div class="panel-body faint small">"Booked sessions first" protects the no-queue promise: drivers who booked keep full power and walk-ins share what's left.</div></section>`;
+        <div class="panel-body faint small">"Booked sessions first" protects the no-queue promise: drivers who booked keep full power and walk-ins share what's left.</div></section></div>` : ''}`;
   }
 
+  // Reports, simple first: what you earned, three numbers and each station's share.
+  // The charts, the full table and vehicles by make sit behind "Show details".
   function pageReports() {
+    const h = VF.history(); const days = ui.repDays;
+    const rows = h.rows.filter((r) => r.operatorId === opId() && r.d >= h.days - days);
+    const sts = myStations(); const tot = (fn) => sum(rows, fn);
+    const bySt = sts.map((st) => { const r = rows.filter((x) => x.stationId === st.id); return { st, rev: sum(r, (x) => x.revenue), ses: sum(r, (x) => x.sessions), kwh: sum(r, (x) => x.kwh), util: r.length ? sum(r, (x) => x.util) / r.length : 0 }; }).sort((x, y) => y.rev - x.rev);
+    const rev = tot((r) => r.revenue); const top = Math.max(1, ...bySt.map((x) => x.rev));
+    return `<div class="row between op-rep-top"><div class="seg" role="group" aria-label="Period">${[7, 30].map((d) => `<button type="button" data-act="op-days" data-d="${d}" aria-pressed="${days === d}">Last ${d} days</button>`).join('')}</div><button class="btn" data-act="op-csv" data-scope="all">${icon('download')}Sessions CSV</button></div>
+      ${plainHero(`${icon('chart')}Last ${days} days <span class="demo-badge">Demo history</span>`, `You earned ${fmt.money(rev, 0)}`, `from ${fmt.n(tot((r) => r.sessions))} charges${bySt[0] ? ` · busiest: ${esc(bySt[0].st.name)}` : ''}`)}
+      <section class="stat-grid sc-tiles">
+        ${VF.kpi('Charges', fmt.n(tot((r) => r.sessions)), '', `about ${fmt.n(tot((r) => r.sessions) / days)} a day`)}
+        ${VF.kpi('Energy delivered', fmt.n(tot((r) => r.kwh)), ' kWh', 'to drivers’ cars')}
+        ${VF.kpi('How busy', Math.round(sum(bySt, (x) => x.util) / Math.max(1, bySt.length)), '%', 'of the time chargers are in use')}
+      </section>
+      <section class="panel"><div class="panel-head"><div><h2>Earnings by station</h2></div></div>
+        <ul class="op-strows">${bySt.map((x) => `<li class="op-strow"><div class="op-strow-top"><strong>${esc(x.st.name)}</strong><span class="num">${fmt.money(x.rev, 0)}</span></div><div class="st-meter on"><i style="width:${(x.rev / top * 100).toFixed(1)}%"></i></div><div class="small muted">${fmt.n(x.ses)} charges · ${fmt.n(x.kwh)} kWh · busy ${Math.round(x.util)}% of the time</div></li>`).join('')}</ul></section>
+      ${opMore('reports', 'Charts per day, booked vs walk-in, no-shows, the full table and vehicles by make')}
+      ${ui.more.reports ? reportDetails() : ''}`;
+  }
+  function reportDetails() {
     const h = VF.history(); const days = ui.repDays;
     const rows = h.rows.filter((r) => r.operatorId === opId() && r.d >= h.days - days);
     const sts = myStations();
@@ -322,8 +407,7 @@
     const bySt = sts.map((st) => { const r = rows.filter((x) => x.stationId === st.id); return { st, kwh: sum(r, (x) => x.kwh), rev: sum(r, (x) => x.revenue), ses: sum(r, (x) => x.sessions), booked: sum(r, (x) => x.booked), ns: sum(r, (x) => x.noShows), util: r.length ? sum(r, (x) => x.util) / r.length : 0 }; });
     const oem = {}; for (const x of VF.state.sessions) if (mine(x.stationId)) oem[x.oem] = (oem[x.oem] || 0) + 1;
     const oemMax = Math.max(1, ...Object.values(oem));
-    return `<div class="row between"><div class="row"><div class="seg" role="group">${[7, 30].map((d) => `<button type="button" data-act="op-days" data-d="${d}" aria-pressed="${days === d}">Last ${d} days</button>`).join('')}</div><span class="demo-badge">Demo history</span></div><button class="btn" data-act="op-csv" data-scope="all">${icon('download')}Sessions CSV</button></div>
-      <section class="kpis">${[
+    return `<div id="op-more-reports" class="stack"><section class="kpis">${[
         VF.kpi('Energy delivered', fmt.n(tot((r) => r.kwh)), 'kWh', `${fmt.n(tot((r) => r.sessions))} sessions`),
         VF.kpi('Revenue', fmt.money(tot((r) => r.revenue), 0), '', 'energy + booking fees'),
         VF.kpi('Utilization', Math.round(sum(bySt, (x) => x.util) / Math.max(1, bySt.length)), '%', 'average across stations'),
@@ -338,7 +422,7 @@
         <section class="panel"><div class="panel-head"><h2>Stations</h2></div><div class="table-wrap"><table class="t"><thead><tr><th>Station</th><th class="r">Sessions</th><th class="r">Energy</th><th class="r">Revenue</th><th class="r">Utilization</th><th class="r">Booked</th><th class="r">No-shows</th></tr></thead><tbody>
           ${bySt.map((x) => `<tr><td class="strong">${esc(x.st.name)}</td><td class="r num">${fmt.n(x.ses)}</td><td class="r num">${fmt.n(x.kwh)} kWh</td><td class="r num">${fmt.money(x.rev, 0)}</td><td class="r num">${Math.round(x.util)}%</td><td class="r num">${Math.round(x.booked / Math.max(1, x.ses) * 100)}%</td><td class="r num">${x.ns}</td></tr>`).join('')}</tbody></table></div></section>
         <section class="panel"><div class="panel-head"><div><h2>Vehicles by make</h2><div class="sub">Sessions today, from vehicle data shared at plug-in</div></div></div><div class="panel-body stack">${Object.entries(oem).sort((a, b) => b[1] - a[1]).map(([k, n]) => `<div class="hbar"><span>${esc(k)}</span><div class="meter"><i style="width:${n / oemMax * 100}%"></i></div><span class="num">${n}</span></div>`).join('') || '<div class="empty">No sessions yet today.</div>'}</div></section>
-      </div>`;
+      </div></div>`;
   }
   function drawReports(slot, kind) {
     const h = VF.history(); const days = ui.repDays; const sts = myStations();
@@ -355,14 +439,21 @@
       : VF.barChart(data, [{ key: 'b', label: 'Booked', cls: 'bar s1' }, { key: 'w', label: 'Walk-in', cls: 'bar muted-bar' }], w, { label: 'Booked vs walk-in sessions' });
   }
 
+  // Alerts, simple first: what still needs you. Resolved alerts and the OCPP log sit behind "Show details".
   function pageAlerts() {
     const list = VF.state.alerts.filter((a) => a.scope === opId());
-    return `<div class="grid g-main">
-      <section class="panel"><div class="panel-head"><h2>Alerts</h2><span class="faint small">${list.filter((a) => !a.resolved).length} open</span></div>
-        <div>${list.length ? list.map((a) => VF.alertItem(a, 'op')).join('') : '<div class="empty">No alerts.</div>'}</div></section>
-      <section class="panel"><div class="panel-head"><h2>OCPP message log</h2><select class="select" id="log-st" data-chg="op-logst"><option value="all">All stations</option>${myStations().map((s) => `<option value="${s.id}" ${ui.logStation === s.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select></div>
+    const openA = list.filter((a) => !a.resolved); const done = list.filter((a) => a.resolved);
+    const urgent = openA.filter((a) => a.sev === 'critical').length;
+    return `${plainHero(`${icon('bell')}Alerts`, openA.length ? `${plural(openA.length, 'alert needs', 'alerts need')} you` : 'Nothing needs you right now', openA.length ? `${urgent ? `${urgent} urgent · ` : ''}Acknowledge to tell your team you’re on it; resolve when it’s fixed.` : 'New alerts show up here when a charger faults or a booking changes.', urgent)}
+      <section class="panel"><div class="panel-head"><h2>Open</h2><span class="faint small">${openA.length} open</span></div>
+        <div>${openA.length ? openA.map((a) => VF.alertItem(a, 'op')).join('') : `<div class="empty">${icon('check')} All clear.</div>`}</div></section>
+      ${opMore('alerts', `Resolved alerts (${done.length}) and the OCPP message log`)}
+      ${ui.more.alerts ? `<div id="op-more-alerts" class="grid g-main">
+      <section class="panel"><div class="panel-head"><h2>Resolved</h2><span class="faint small">${done.length}</span></div>
+        <div>${done.length ? done.map((a) => VF.alertItem(a, 'op')).join('') : '<div class="empty">No resolved alerts.</div>'}</div></section>
+      <section class="panel"><div class="panel-head"><h2>OCPP message log</h2><select class="select" id="log-st" data-chg="op-logst" aria-label="Station"><option value="all">All stations</option>${myStations().map((x) => `<option value="${x.id}" ${ui.logStation === x.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></div>
         <div class="panel-body log" data-live="op-log2" style="max-height:640px;overflow:auto">${ocppList(ui.logStation, 80)}</div></section>
-    </div>`;
+    </div>` : ''}`;
   }
   VF.alertItem = (a, ns) => `<div class="alert-item ${a.sev}${a.resolved ? ' done' : ''}"><span class="sev"></span><div class="stack" style="gap:3px"><div class="row" style="gap:8px"><strong>${esc(a.title)}</strong>${pill(a.sev === 'critical' ? 'bad plain' : a.sev === 'warning' ? 'warn plain' : 'accent plain', a.kind)}</div><div class="small">${esc(a.body)}</div><div class="faint small">${VF.relTime(a.t)}${a.resolved ? ' · resolved' : a.acked ? ' · acknowledged' : ''}</div></div>
     <div class="row" style="gap:6px;justify-content:flex-end">${!a.acked && !a.resolved ? `<button class="btn small" data-act="al-ack" data-id="${a.id}">Acknowledge</button>` : ''}${!a.resolved ? `<button class="btn small ghost" data-act="al-resolve" data-id="${a.id}">Resolve</button>` : ''}</div></div>`;
@@ -374,6 +465,7 @@
     if (page === 'op-live' || page === 'op-bookings') k += '|' + VF.state.bookings.filter((b) => mine(b.stationId) && ['confirmed', 'charging'].includes(b.status)).map((b) => b.id + b.status[0]).join();
     if (page === 'op-alerts') k += '|' + VF.state.alerts.filter((a) => a.scope === opId()).map((a) => a.id + a.acked + a.resolved).join();
     if (page === 'op-stations') k += '|' + Math.floor(VF.now() / (5 * MIN));
+    k += '|' + JSON.stringify(ui.more);
     return k;
   }
   function live(page) {
@@ -395,12 +487,12 @@
     home: 'op-live',
     roleLabel: () => op().name,
     nav: [
-      { id: 'op-live', label: 'Live', icon: 'grid', title: 'Live network', eyebrow: 'Charge point operator' },
+      { id: 'op-live', label: 'Live', icon: 'grid', title: 'Live', eyebrow: 'Charge point operator' },
       { id: 'op-stations', label: 'Stations', icon: 'plug', title: 'Stations', eyebrow: 'Charge point operator' },
       { id: 'op-bookings', label: 'Bookings', icon: 'calendar', title: 'Bookings', eyebrow: 'Charge point operator' },
-      { id: 'op-pricing', label: 'Pricing & load', icon: 'tag', title: 'Pricing & smart charging', eyebrow: 'Charge point operator' },
+      { id: 'op-pricing', label: 'Prices', icon: 'tag', title: 'Prices', eyebrow: 'Charge point operator' },
       { id: 'op-reports', label: 'Reports', icon: 'chart', title: 'Reports', eyebrow: 'Charge point operator' },
-      { id: 'op-alerts', label: 'Alerts & OCPP', icon: 'bell', title: 'Alerts & OCPP log', eyebrow: 'Charge point operator' },
+      { id: 'op-alerts', label: 'Alerts', icon: 'bell', title: 'Alerts', eyebrow: 'Charge point operator' },
     ],
     badge: (id) => (id === 'op-alerts' ? VF.state.alerts.filter((a) => a.scope === opId() && !a.acked && !a.resolved).length : 0),
     pages: { 'op-live': pageLive, 'op-stations': pageStations, 'op-bookings': pageBookings, 'op-pricing': pagePricing, 'op-reports': pageReports, 'op-alerts': pageAlerts },
@@ -435,6 +527,7 @@
     'op-cmd': (el) => command(VF.connector(el.dataset.c), el.dataset.cmd),
     'op-details': () => { ui.stDetails = !ui.stDetails; VF.rerender(); if (ui.stDetails) requestAnimationFrame(() => { const d = document.getElementById('op-st-details'); if (d && d.scrollIntoView) d.scrollIntoView({ block: 'start', behavior: 'smooth' }); }); },
     'op-open': (el) => { ui.station = el.dataset.id; if (VF.route() !== 'op-stations') location.hash = 'op-stations'; else VF.rerender(); },
+    'op-more': (el) => { const k = el.dataset.k; if (!['live', 'bookings', 'bookAll', 'pricing', 'reports', 'alerts'].includes(k)) return; ui.more[k] = !ui.more[k]; VF.rerender(); if (ui.more[k] && k !== 'bookAll') requestAnimationFrame(() => { const d = document.getElementById('op-more-' + k); if (d && d.scrollIntoView) d.scrollIntoView({ block: 'start', behavior: 'smooth' }); }); },
     'op-btab': (el) => { ui.bookTab = el.dataset.k; VF.rerender(); },
     'op-days': (el) => { ui.repDays = +el.dataset.d; VF.rerender(); },
     'op-bcancel': (el) => {

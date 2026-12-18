@@ -56,7 +56,9 @@ const BLOCK = /supabase\.co|cartocdn|maptiler|osrm|wikipedia|wikimedia|open-mete
   await p.click('#tabbar a[href="#driver-home"]'); await p.waitForTimeout(900);
   const back = await p.evaluate(() => window.scrollY);
   ok(Math.abs(back - 500) < 40, `going back to a tab puts you where you were (${back})`);
-  await p.click('#tabbar a[href="#driver-home"]'); await p.waitForTimeout(1000);
+  await p.click('#tabbar a[href="#driver-home"]');
+  // Smooth scrolling can run long on a busy machine: wait for it to settle rather than a fixed second.
+  await p.waitForFunction(() => window.scrollY < 5, null, { timeout: 4000 }).catch(() => {});
   ok((await p.evaluate(() => window.scrollY)) < 5, 'tapping the tab you are on scrolls to the top');
   // Ask button steps aside while scrolling down, comes back when you stop
   await p.evaluate(() => window.scrollTo(0, 200)); await p.waitForTimeout(150); await p.evaluate(() => window.scrollTo(0, 700)); await p.waitForTimeout(200);
